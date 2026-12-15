@@ -1,0 +1,301 @@
+"use client";
+
+import React, { useEffect, useMemo, useState } from "react";
+import { Bookmark, Check, RotateCcw, Volume2, X } from "lucide-react";
+import { useWordQuest } from "@/context/WordQuestContext";
+import { speakText } from "@/lib/speech";
+import { WordItem } from "@/types/wordquest";
+
+type LearningMethod =
+  | "card"
+  | "en_to_tr"
+  | "tr_to_en"
+  | "dictation"
+  | "missing_letter"
+  | "visual_match";
+
+export function VocabCardsLab() {
+  const { user, allWords, recordWordAttempt, toggleNotebook } = useWordQuest();
+  const langWords = useMemo(() => {
+    const filtered = allWords.filter((w) => w.languageCode === user.activeLanguageCode);
+    return filtered.length > 0 ? filtered : allWords;
+  }, [allWords, user.activeLanguageCode]);
+
+  const [index, setIndex] = useState(0);
+  const [method, setMethod] = useState<LearningMethod>("card");
+  const [answerInput, setAnswerInput] = useState("");
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const [startedAt, setStartedAt] = useState<number>(0);
+
+  useEffect(() => {
+    setStartedAt(Date.now());
+  }, []);
+
+  const current: WordItem = langWords[index % langWords.length];
+  const progress = user.wordProgress[current.id];
+  const inNotebook = user.personalNotebook.includes(current.id);
+
+  const options = useMemo(() => {
+    const others = allWords
+      .filter((w) => w.id !== current.id)
+      .slice(0, 3);
+    return [current, ...others].sort((a, b) => a.word.localeCompare(b.word));
+  }, [allWords, current]);
+
+  const nextCard = () => {
+    setIndex((i) => (i + 1) % langWords.length);
+    setAnswerInput("");
+    setFeedback(null);
+    setStartedAt(Date.now());
+  };
+
+  const handleSRS = (isCorrect: boolean, label: string) => {
+    const elapsed = Math.max(500, Date.now() - startedAt);
+    recordWordAttempt(current, isCorrect, elapsed, label);
+    setFeedback(
+      isCorrect
+        ? `"${current.word}" için başarılı tekrar kaydedildi (+15 XP).`
+        : `"${current.word}" sık tekrar listesine alındı.`
+    );
+    setTimeout(nextCard, 650);
+  };
+
+  const maskedWord = useMemo(() => {
+    return current.word
+      .split("")
+      .map((ch, idx) => (idx === 0 || idx === current.word.length - 1 || idx % 2 === 0 ? ch : "_"))
+      .join(" ");
+  }, [current.word]);
+
+  const handleInteractiveSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = answerInput.trim().toLowerCase();
+    const target =
+      method === "tr_to_en" || method === "dictation" || method === "missing_letter"
+        ? current.word.toLowerCase()
+        : current.translationTr.toLowerCase();
+    const ok = cleaned.length >= 2 && target.includes(cleaned);
+    handleSRS(ok, `Yöntem: ${method}`);
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* 9 Etkileşimli Öğrenme Yöntemi Seçici */}
+      <div className="flex flex-wrap gap-2">
+        {[
+          { id: "card", label: "Çok Boyutlu Kart" },
+          { id: "en_to_tr", label: "Yabancı → Türkçe" },
+          { id: "tr_to_en", label: "Türkçe → Yabancı" },
+          { id: "dictation", label: "Dikte (Dinle & Yaz)" },
+          { id: "missing_letter", label: "Eksik Harf Tamamlama" },
+          { id: "visual_match", label: "Görsel ↔ Kelime" },
+        ].map((m) => (
+          <button
+            key={m.id}
+            type="button"
+            onClick={() => {
+              setMethod(m.id as LearningMethod);
+              setFeedback(null);
+              setAnswerInput("");
+            }}
+            className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all ${
+              method === m.id
+                ? "bg-teal-500 text-white border-teal-500"
+                : "bg-[var(--bg-muted)] border-[var(--border-color)] text-[var(--text-secondary)]"
+            }`}
+          >
+            {m.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Ana Kart */}
+      <div className="rounded-3xl bg-[var(--bg-card)] border border-[var(--border-color)] p-6 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <div className="flex items-center gap-2 text-xs font-semibold">
+            <span className="px-2.5 py-1 rounded-full bg-teal-500/15 text-teal-400">
+              {current.cefr}
+            </span>
+            <span className="px-2.5 py-1 rounded-full bg-purple-500/15 text-purple-400">
+              {current.partOfSpeech}
+            </span>
+            {progress && (
+              <span className="px-2.5 py-1 rounded-full bg-blue-500/15 text-blue-400">
+                Hatırlama: %{progress.recallProbability} ({progress.correctCount}/
+                {progress.correctCount + progress.wrongCount})
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => speakText(current.word, current.languageCode, 0.9)}
+              className="p-2 rounded-xl bg-[var(--bg-muted)] hover:opacity-80"
+              title="Doğal Hızda Dinle"
+            >
+              <Volume2 className="w-4 h-4 text-teal-400" />
+            </button>
+            <button
+              type="button"
+              onClick={() => toggleNotebook(current.id)}
+              className={`p-2 rounded-xl border ${
+                inNotebook
+                  ? "bg-amber-500/20 border-amber-400 text-amber-400"
+                  : "bg-[var(--bg-muted)] border-[var(--border-color)]"
+              }`}
+              title="Kişisel Sözlüğe Ekle/Çıkar"
+            >
+              <Bookmark className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {method === "card" && (
+          <div className="space-y-4">
+            <div className="flex items-center gap-4">
+              <div className="text-4xl">{current.visualEmoji}</div>
+              <div>
+                <h3 className="text-3xl font-extrabold">{current.word}</h3>
+                <div className="text-sm text-[var(--text-secondary)]">
+                  {current.ipa} — <strong className="text-[var(--text-primary)]">{current.translationTr}</strong>
+                </div>
+              </div>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-[var(--bg-muted)]">
+              <div className="text-sm font-medium">&ldquo;{current.exampleSentence}&rdquo;</div>
+              <div className="text-xs text-[var(--text-secondary)] mt-1">
+                {current.exampleTranslationTr}
+              </div>
+            </div>
+
+            <div className="grid sm:grid-cols-2 gap-3 text-xs">
+              <div className="p-3 rounded-xl bg-[var(--bg-muted)]">
+                <strong>Çoğul:</strong> {current.plural ?? "—"} · <strong>Kullanım:</strong>{" "}
+                {current.usageContext}
+                <div className="mt-1">
+                  <strong>Eş anlamlı:</strong> {current.synonyms.join(", ") || "—"} ·{" "}
+                  <strong>Zıt:</strong> {current.antonyms.join(", ") || "—"}
+                </div>
+              </div>
+              <div className="p-3 rounded-xl bg-[var(--bg-muted)]">
+                <div>
+                  <strong>Collocations:</strong> {current.collocations.join(" · ") || "—"}
+                </div>
+                <div className="mt-1">
+                  <strong>Kelime Ailesi:</strong>{" "}
+                  {Object.entries(current.wordFamily)
+                    .map(([k, v]) => `${k}: ${v}`)
+                    .join(" | ")}
+                </div>
+              </div>
+            </div>
+
+            <p className="text-xs text-[var(--text-secondary)]">
+              <strong>Nüans:</strong> {current.nuances}
+            </p>
+
+            <div className="flex flex-wrap gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => handleSRS(true, "Kelime Kartı")}
+                className="flex-1 min-w-[120px] py-2.5 px-4 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-400 font-semibold text-sm flex items-center justify-center gap-1.5"
+              >
+                <Check className="w-4 h-4" /> Biliyorum
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSRS(false, "Kelime Kartı - Tekrar")}
+                className="flex-1 min-w-[120px] py-2.5 px-4 rounded-xl bg-amber-500/20 border border-amber-500/40 text-amber-400 font-semibold text-sm flex items-center justify-center gap-1.5"
+              >
+                <RotateCcw className="w-4 h-4" /> Tekrar Et
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSRS(false, "Kelime Kartı - Bilmiyorum")}
+                className="flex-1 min-w-[120px] py-2.5 px-4 rounded-xl bg-rose-500/20 border border-rose-500/40 text-rose-400 font-semibold text-sm flex items-center justify-center gap-1.5"
+              >
+                <X className="w-4 h-4" /> Bilmiyorum
+              </button>
+            </div>
+          </div>
+        )}
+
+        {(method === "en_to_tr" || method === "visual_match") && (
+          <div className="space-y-4">
+            <div className="text-center py-4">
+              <div className="text-5xl mb-2">{current.visualEmoji}</div>
+              <div className="text-2xl font-bold">
+                {method === "visual_match"
+                  ? "Bu görseli anlatan kelime hangisi?"
+                  : current.word}
+              </div>
+            </div>
+            <div className="grid sm:grid-cols-2 gap-2.5">
+              {options.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => handleSRS(opt.id === current.id, method)}
+                  className="p-3.5 rounded-2xl bg-[var(--bg-muted)] border border-[var(--border-color)] hover:border-teal-400 text-sm font-semibold text-left"
+                >
+                  {method === "visual_match" ? opt.word : opt.translationTr}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {(method === "tr_to_en" || method === "dictation" || method === "missing_letter") && (
+          <form onSubmit={handleInteractiveSubmit} className="space-y-4">
+            <div className="p-5 rounded-2xl bg-[var(--bg-muted)] text-center">
+              {method === "tr_to_en" && (
+                <div className="text-xl font-bold">{current.translationTr}</div>
+              )}
+              {method === "dictation" && (
+                <button
+                  type="button"
+                  onClick={() => speakText(current.word, current.languageCode, 0.8)}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-teal-500 text-white text-sm font-semibold"
+                >
+                  <Volume2 className="w-4 h-4" /> Sesi Dinle ve Yaz
+                </button>
+              )}
+              {method === "missing_letter" && (
+                <div>
+                  <div className="text-xs text-[var(--text-secondary)] mb-1">
+                    {current.translationTr}
+                  </div>
+                  <div className="text-2xl font-mono font-bold tracking-widest">
+                    {maskedWord}
+                  </div>
+                </div>
+              )}
+            </div>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={answerInput}
+                onChange={(e) => setAnswerInput(e.target.value)}
+                placeholder="Cevabınızı yazın..."
+                className="flex-1 px-4 py-2.5 rounded-xl bg-[var(--bg-muted)] border border-[var(--border-color)] text-sm focus:outline-none focus:ring-2 focus:ring-teal-400"
+              />
+              <button
+                type="submit"
+                className="px-5 py-2.5 rounded-xl bg-teal-500 text-white font-semibold text-sm"
+              >
+                Kontrol Et
+              </button>
+            </div>
+          </form>
+        )}
+
+        {feedback && (
+          <div className="mt-4 p-3 rounded-xl bg-teal-500/15 border border-teal-500/30 text-xs font-medium text-teal-400">
+            {feedback}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
