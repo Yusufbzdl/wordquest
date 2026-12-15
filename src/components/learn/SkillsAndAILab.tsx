@@ -21,10 +21,11 @@ import {
 } from "@/data/wordquestData";
 import { evaluateParagraphTranslation } from "@/lib/algorithms";
 import { speakText } from "@/lib/speech";
+import { getWordMeaningInNative } from "@/lib/i18n";
 import { ParagraphRubricResult, WordItem } from "@/types/wordquest";
 
 export function ParagraphLab() {
-  const { allWords, addXPAndCoins, updateSkill, toggleNotebook } = useWordQuest();
+  const { user, allWords, addXPAndCoins, updateSkill, toggleNotebook } = useWordQuest();
   const [exIndex, setExIndex] = useState(0);
   const [translation, setTranslation] = useState("");
   const [result, setResult] = useState<ParagraphRubricResult | null>(null);
@@ -116,7 +117,7 @@ export function ParagraphLab() {
           <div className="p-3 rounded-2xl bg-teal-500/10 border border-teal-500/30 flex items-center justify-between text-xs">
             <div>
               <strong>{selectedWordPopup.word}</strong> ({selectedWordPopup.ipa}) —{" "}
-              {selectedWordPopup.translationTr}
+              {getWordMeaningInNative(selectedWordPopup, user.uiLanguage)}
             </div>
             <button
               type="button"
@@ -472,7 +473,7 @@ export function NotebookAndGrammarLab() {
                     </span>
                   </div>
                   <div className="text-xs text-[var(--text-secondary)]">
-                    {w.translationTr}
+                    {getWordMeaningInNative(w, user.uiLanguage)}
                   </div>
                 </div>
                 <button

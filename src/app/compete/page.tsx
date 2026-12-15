@@ -5,6 +5,7 @@ import { MessageSquare, ShieldCheck, Trophy, Zap } from "lucide-react";
 import { useWordQuest } from "@/context/WordQuestContext";
 import { INITIAL_LEADERBOARD } from "@/data/wordquestData";
 import { getLeagueFromXP, getVerifiedWordCount } from "@/lib/algorithms";
+import { UI_STRINGS } from "@/lib/i18n";
 import { LeaderboardEntry, LeagueTier } from "@/types/wordquest";
 
 const LEAGUES: LeagueTier[] = [
@@ -27,12 +28,25 @@ type RankMetric =
 
 export default function CompetePage() {
   const { user, addXPAndCoins } = useWordQuest();
+  const t = UI_STRINGS[user.uiLanguage] ?? UI_STRINGS.en;
   const [metric, setMetric] = useState<RankMetric>("xp");
   const [scope, setScope] = useState<"world" | "country" | "friends">("world");
   const [chatMsg, setChatMsg] = useState("");
   const [chatLog, setChatLog] = useState([
-    { sender: "AyseKaya", text: "Hi everyone! Anyone practicing B2 collocations today?" },
-    { sender: "Elena_V", text: "Yes! 'Seize an opportunity' is one of my favorites." },
+    {
+      id: "c1",
+      sender: "AyseKaya",
+      text: "Yesterday I go to the library to study B2 collocations.",
+      likes: 4,
+      correction: "Yesterday I *went* to the library to study B2 collocations.",
+    },
+    {
+      id: "c2",
+      sender: "Elena_V",
+      text: "This internship is a great opportunity for collaborate with experts.",
+      likes: 3,
+      correction: "This internship is a great opportunity *to* collaborate with experts.",
+    },
   ]);
 
   const verifiedWords = getVerifiedWordCount(user);
@@ -67,7 +81,16 @@ export default function CompetePage() {
   const sendChat = (e: React.FormEvent) => {
     e.preventDefault();
     if (!chatMsg.trim()) return;
-    setChatLog((p) => [...p, { sender: user.displayName, text: chatMsg.trim() }]);
+    setChatLog((p) => [
+      ...p,
+      {
+        id: `c_${Date.now()}`,
+        sender: user.displayName,
+        text: chatMsg.trim(),
+        likes: 0,
+        correction: "",
+      },
+    ]);
     setChatMsg("");
     addXPAndCoins(5, 2);
   };
@@ -77,10 +100,10 @@ export default function CompetePage() {
       <div>
         <h1 className="text-2xl font-extrabold flex items-center gap-2">
           <Trophy className="w-6 h-6 text-amber-400" />
-          Canlı Yarışmalar, Ligler ve Topluluk
+          {t.competeTitle}
         </h1>
         <p className="text-xs text-[var(--text-secondary)] mt-1">
-          Ödüller yalnızca öğrenme başarısına ve aktif katılıma dayanır; pay-to-win avantajı kesinlikle yoktur.
+          {t.competeDesc}
         </p>
       </div>
 
@@ -243,10 +266,33 @@ export default function CompetePage() {
             </span>
           )}
         </div>
-        <div className="space-y-2 max-h-48 overflow-y-auto">
-          {chatLog.map((c, i) => (
-            <div key={i} className="p-2.5 rounded-xl bg-[var(--bg-muted)] text-xs">
-              <strong className="text-teal-400">{c.sender}:</strong> {c.text}
+        <div className="space-y-2.5 max-h-60 overflow-y-auto">
+          {chatLog.map((c) => (
+            <div key={c.id} className="p-3 rounded-2xl bg-[var(--bg-muted)] text-xs space-y-1.5">
+              <div className="flex items-center justify-between">
+                <strong className="text-teal-400">{c.sender}</strong>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setChatLog((prev) =>
+                        prev.map((item) =>
+                          item.id === c.id ? { ...item, likes: item.likes + 1 } : item
+                        )
+                      )
+                    }
+                    className="px-2 py-0.5 rounded-lg bg-[var(--bg-card)] hover:text-amber-400"
+                  >
+                    👍 {c.likes}
+                  </button>
+                </div>
+              </div>
+              <div>{c.text}</div>
+              {c.correction && (
+                <div className="p-2 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-400">
+                  <strong>✓ Peer Correction:</strong> {c.correction}
+                </div>
+              )}
             </div>
           ))}
         </div>

@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Bookmark, Check, RotateCcw, Volume2, X } from "lucide-react";
 import { useWordQuest } from "@/context/WordQuestContext";
 import { speakText } from "@/lib/speech";
+import { getWordMeaningInNative, UI_STRINGS } from "@/lib/i18n";
 import { WordItem } from "@/types/wordquest";
 
 type LearningMethod =
@@ -16,6 +17,7 @@ type LearningMethod =
 
 export function VocabCardsLab() {
   const { user, allWords, recordWordAttempt, toggleNotebook } = useWordQuest();
+  const t = UI_STRINGS[user.uiLanguage] ?? UI_STRINGS.en;
   const langWords = useMemo(() => {
     const filtered = allWords.filter((w) => w.languageCode === user.activeLanguageCode);
     return filtered.length > 0 ? filtered : allWords;
@@ -25,6 +27,7 @@ export function VocabCardsLab() {
   const [method, setMethod] = useState<LearningMethod>("card");
   const [answerInput, setAnswerInput] = useState("");
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [showGrammarTip, setShowGrammarTip] = useState(false);
   const [startedAt, setStartedAt] = useState<number>(0);
 
   useEffect(() => {
@@ -73,7 +76,7 @@ export function VocabCardsLab() {
     const target =
       method === "tr_to_en" || method === "dictation" || method === "missing_letter"
         ? current.word.toLowerCase()
-        : current.translationTr.toLowerCase();
+        : getWordMeaningInNative(current, user.uiLanguage).toLowerCase();
     const ok = cleaned.length >= 2 && target.includes(cleaned);
     handleSRS(ok, `Yöntem: ${method}`);
   };
@@ -109,8 +112,23 @@ export function VocabCardsLab() {
         ))}
       </div>
 
+      {/* Deck Progress Bar */}
+      <div className="flex items-center gap-3">
+        <div className="flex-1 h-2 rounded-full bg-[var(--bg-muted)] overflow-hidden">
+          <div
+            className="h-full bg-gradient-to-r from-indigo-500 to-teal-400 transition-all"
+            style={{
+              width: `${(((index % langWords.length) + 1) / langWords.length) * 100}%`,
+            }}
+          />
+        </div>
+        <span className="text-xs font-bold text-[var(--text-secondary)]">
+          {(index % langWords.length) + 1} / {langWords.length}
+        </span>
+      </div>
+
       {/* Ana Kart */}
-      <div className="rounded-3xl bg-[var(--bg-card)] border border-[var(--border-color)] p-6 shadow-sm">
+      <div className="wq-card rounded-3xl p-6 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
           <div className="flex items-center gap-2 text-xs font-semibold">
             <span className="px-2.5 py-1 rounded-full bg-teal-500/15 text-teal-400">
@@ -129,11 +147,24 @@ export function VocabCardsLab() {
           <div className="flex items-center gap-2">
             <button
               type="button"
+              onClick={() => setShowGrammarTip((v) => !v)}
+              className="px-2.5 py-1.5 rounded-xl bg-indigo-500/15 text-indigo-400 text-xs font-bold hover:bg-indigo-500/25"
+            >
+              💡 {user.uiLanguage === "tr" ? "Gramer İpucu" : "Grammar Tip"}
+            </button>
+            <button
+              type="button"
               onClick={() => speakText(current.word, current.languageCode, 0.9)}
-              className="p-2 rounded-xl bg-[var(--bg-muted)] hover:opacity-80"
-              title="Doğal Hızda Dinle"
+              className="px-3 py-2 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 flex items-center gap-2"
+              title="Audio"
             >
               <Volume2 className="w-4 h-4 text-teal-400" />
+              <span className="flex items-end gap-0.5 h-3">
+                <span className="w-0.5 h-1.5 bg-teal-400 rounded-full" />
+                <span className="w-0.5 h-3 bg-indigo-400 rounded-full" />
+                <span className="w-0.5 h-2 bg-teal-400 rounded-full" />
+                <span className="w-0.5 h-2.5 bg-indigo-400 rounded-full" />
+              </span>
             </button>
             <button
               type="button"
@@ -157,7 +188,7 @@ export function VocabCardsLab() {
               <div>
                 <h3 className="text-3xl font-extrabold">{current.word}</h3>
                 <div className="text-sm text-[var(--text-secondary)]">
-                  {current.ipa} — <strong className="text-[var(--text-primary)]">{current.translationTr}</strong>
+                  {current.ipa} — <strong className="text-[var(--text-primary)]">{getWordMeaningInNative(current, user.uiLanguage)}</strong>
                 </div>
               </div>
             </div>
@@ -191,6 +222,17 @@ export function VocabCardsLab() {
               </div>
             </div>
 
+            {showGrammarTip && (
+              <div className="p-3.5 rounded-2xl bg-indigo-500/10 border border-indigo-500/30 text-xs space-y-1">
+                <strong className="text-indigo-400">
+                  {user.uiLanguage === "tr" ? "Bağlamsal Gramer Notu:" : "Contextual Grammar Note:"}
+                </strong>
+                <div>
+                  {current.partOfSpeech.toUpperCase()} · {current.nuances}
+                </div>
+              </div>
+            )}
+
             <p className="text-xs text-[var(--text-secondary)]">
               <strong>Nüans:</strong> {current.nuances}
             </p>
@@ -201,21 +243,21 @@ export function VocabCardsLab() {
                 onClick={() => handleSRS(true, "Kelime Kartı")}
                 className="flex-1 min-w-[120px] py-2.5 px-4 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-400 font-semibold text-sm flex items-center justify-center gap-1.5"
               >
-                <Check className="w-4 h-4" /> Biliyorum
+                <Check className="w-4 h-4" /> {t.iKnow}
               </button>
               <button
                 type="button"
                 onClick={() => handleSRS(false, "Kelime Kartı - Tekrar")}
                 className="flex-1 min-w-[120px] py-2.5 px-4 rounded-xl bg-amber-500/20 border border-amber-500/40 text-amber-400 font-semibold text-sm flex items-center justify-center gap-1.5"
               >
-                <RotateCcw className="w-4 h-4" /> Tekrar Et
+                <RotateCcw className="w-4 h-4" /> {t.reviewAgain}
               </button>
               <button
                 type="button"
                 onClick={() => handleSRS(false, "Kelime Kartı - Bilmiyorum")}
                 className="flex-1 min-w-[120px] py-2.5 px-4 rounded-xl bg-rose-500/20 border border-rose-500/40 text-rose-400 font-semibold text-sm flex items-center justify-center gap-1.5"
               >
-                <X className="w-4 h-4" /> Bilmiyorum
+                <X className="w-4 h-4" /> {t.dontKnow}
               </button>
             </div>
           </div>
@@ -239,7 +281,7 @@ export function VocabCardsLab() {
                   onClick={() => handleSRS(opt.id === current.id, method)}
                   className="p-3.5 rounded-2xl bg-[var(--bg-muted)] border border-[var(--border-color)] hover:border-teal-400 text-sm font-semibold text-left"
                 >
-                  {method === "visual_match" ? opt.word : opt.translationTr}
+                  {method === "visual_match" ? opt.word : getWordMeaningInNative(opt, user.uiLanguage)}
                 </button>
               ))}
             </div>
@@ -250,7 +292,7 @@ export function VocabCardsLab() {
           <form onSubmit={handleInteractiveSubmit} className="space-y-4">
             <div className="p-5 rounded-2xl bg-[var(--bg-muted)] text-center">
               {method === "tr_to_en" && (
-                <div className="text-xl font-bold">{current.translationTr}</div>
+                <div className="text-xl font-bold">{getWordMeaningInNative(current, user.uiLanguage)}</div>
               )}
               {method === "dictation" && (
                 <button
@@ -264,7 +306,7 @@ export function VocabCardsLab() {
               {method === "missing_letter" && (
                 <div>
                   <div className="text-xs text-[var(--text-secondary)] mb-1">
-                    {current.translationTr}
+                    {getWordMeaningInNative(current, user.uiLanguage)}
                   </div>
                   <div className="text-2xl font-mono font-bold tracking-widest">
                     {maskedWord}

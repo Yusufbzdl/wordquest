@@ -3,6 +3,7 @@
 import React from "react";
 import { CheckCircle2, Database, Shield } from "lucide-react";
 import { useWordQuest } from "@/context/WordQuestContext";
+import { UI_STRINGS } from "@/lib/i18n";
 import { EXAMS_CATALOG, SUPPORTED_LANGUAGES } from "@/data/wordquestData";
 
 const MODULE_CHECKLIST = [
@@ -34,13 +35,14 @@ const MODULE_CHECKLIST = [
 
 export default function AdminPanelPage() {
   const { user, allWords } = useWordQuest();
+  const t = UI_STRINGS[user.uiLanguage] ?? UI_STRINGS.en;
 
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-extrabold flex items-center gap-2">
           <Shield className="w-6 h-6 text-blue-400" />
-          Yönetici Paneli & Ürün Kapsamı Kontrolü (48 Bileşen)
+          {t.adminTitle}
         </h1>
         <p className="text-xs text-[var(--text-secondary)] mt-1">
           Dil, kelime veri tabanı, sınav arşivi, moderasyon, güvenlik ve çocuk koruma politikaları.

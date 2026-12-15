@@ -3,10 +3,12 @@
 import React, { useState } from "react";
 import { GraduationCap, Plus, Users } from "lucide-react";
 import { useWordQuest } from "@/context/WordQuestContext";
+import { UI_STRINGS } from "@/lib/i18n";
 import { CEFRLevel } from "@/types/wordquest";
 
 export default function TeacherPanelPage() {
   const { user, addAssignment } = useWordQuest();
+  const t = UI_STRINGS[user.uiLanguage] ?? UI_STRINGS.en;
   const [title, setTitle] = useState("");
   const [type, setType] = useState("50 kelime öğren");
   const [cefr, setCefr] = useState<CEFRLevel>("B1");
@@ -36,7 +38,7 @@ export default function TeacherPanelPage() {
       <div>
         <h1 className="text-2xl font-extrabold flex items-center gap-2">
           <GraduationCap className="w-6 h-6 text-purple-400" />
-          Öğretmen & Sınıf Yönetim Paneli
+          {t.teacherTitle}
         </h1>
         <p className="text-xs text-[var(--text-secondary)] mt-1">
           Ödev oluşturun, özel kurs müfredatı tanımlayın ve sınıf tamamlama oranlarını canlı izleyin.

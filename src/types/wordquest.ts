@@ -1,6 +1,16 @@
 export type CEFRLevel = "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
 
-export type UILanguage = "tr" | "en";
+export type UILanguage =
+  | "tr"
+  | "en"
+  | "de"
+  | "fr"
+  | "es"
+  | "ar"
+  | "ja"
+  | "ko"
+  | "zh"
+  | "ru";
 
 export type ThemeMode = "dark" | "light";
 

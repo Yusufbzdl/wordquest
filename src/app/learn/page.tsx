@@ -3,6 +3,8 @@
 import React, { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { VocabCardsLab } from "@/components/learn/VocabCardsLab";
+import { useWordQuest } from "@/context/WordQuestContext";
+import { UI_STRINGS } from "@/lib/i18n";
 import { QuizAndExamsLab } from "@/components/learn/QuizAndExamsLab";
 import {
   AITeacherLab,
@@ -11,11 +13,17 @@ import {
   SpeakingLab,
   TravelModeLab,
 } from "@/components/learn/SkillsAndAILab";
+import {
+  GrammarLab,
+  ListeningLab,
+} from "@/components/learn/GrammarAndListeningLab";
 
 type LearnTab =
   | "cards"
   | "quiz"
   | "exams"
+  | "grammar"
+  | "listening"
   | "paragraph"
   | "speaking"
   | "travel"
@@ -26,6 +34,8 @@ const TABS: { id: LearnTab; label: string }[] = [
   { id: "cards", label: "Kelime Akademisi" },
   { id: "quiz", label: "Quiz Sistemi" },
   { id: "exams", label: "Sınav Merkezi" },
+  { id: "grammar", label: "Dil Bilgisi & Fiiller" },
+  { id: "listening", label: "Dinleme & Hikâye" },
   { id: "paragraph", label: "Paragraf & Çeviri" },
   { id: "speaking", label: "Konuşma Lab" },
   { id: "travel", label: "Seyahat Modu" },
@@ -34,15 +44,31 @@ const TABS: { id: LearnTab; label: string }[] = [
 ];
 
 function LearnPageInner() {
+  const { user } = useWordQuest();
+  const t = UI_STRINGS[user.uiLanguage] ?? UI_STRINGS.en;
   const searchParams = useSearchParams();
-  const initialTab = (searchParams.get("tab") as LearnTab) || "cards";
-  const [activeTab, setActiveTab] = useState<LearnTab>(
-    TABS.some((t) => t.id === initialTab) ? initialTab : "cards"
-  );
+
+  const tabs: { id: LearnTab; label: string }[] = [
+    { id: "cards", label: t.tabCards },
+    { id: "quiz", label: t.tabQuiz },
+    { id: "exams", label: t.tabExams },
+    { id: "grammar", label: t.tabGrammar },
+    { id: "listening", label: t.tabListening },
+    { id: "paragraph", label: t.tabParagraph },
+    { id: "speaking", label: t.tabSpeaking },
+    { id: "travel", label: t.tabTravel },
+    { id: "notebook", label: t.tabNotebook },
+    { id: "ai", label: t.tabAI },
+  ];
+
+  const rawTab = searchParams.get("tab") as LearnTab | null;
+  const resolvedInitial =
+    rawTab && tabs.some((tb) => tb.id === rawTab) ? rawTab : "cards";
+  const [activeTab, setActiveTab] = useState<LearnTab>(resolvedInitial);
 
   useEffect(() => {
     const q = searchParams.get("tab") as LearnTab | null;
-    if (q && TABS.some((t) => t.id === q)) {
+    if (q && TABS.some((tb) => tb.id === q)) {
       setActiveTab(q);
     }
   }, [searchParams]);
@@ -50,25 +76,25 @@ function LearnPageInner() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-extrabold">Öğrenme ve Sınav Merkezi</h1>
+        <h1 className="text-2xl font-extrabold">{t.learnCenterTitle}</h1>
         <p className="text-xs text-[var(--text-secondary)] mt-1">
-          Kelime Akademisi, Quizler, Sınav Merkezi, Paragraf Çevirisi, Telaffuz Laboratuvarı, Seyahat Modu ve AI Öğretmen tek merkezde.
+          {t.learnCenterDesc}
         </p>
       </div>
 
       <div className="flex flex-wrap gap-2 pb-2 border-b border-[var(--border-color)]">
-        {TABS.map((t) => (
+        {tabs.map((tb) => (
           <button
-            key={t.id}
+            key={tb.id}
             type="button"
-            onClick={() => setActiveTab(t.id)}
+            onClick={() => setActiveTab(tb.id)}
             className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-all ${
-              activeTab === t.id
+              activeTab === tb.id
                 ? "bg-gradient-to-r from-teal-500 to-blue-600 text-white shadow"
                 : "bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             }`}
           >
-            {t.label}
+            {tb.label}
           </button>
         ))}
       </div>
@@ -76,6 +102,8 @@ function LearnPageInner() {
       {activeTab === "cards" && <VocabCardsLab />}
       {activeTab === "quiz" && <QuizAndExamsLab mode="quiz" />}
       {activeTab === "exams" && <QuizAndExamsLab mode="exams" />}
+      {activeTab === "grammar" && <GrammarLab />}
+      {activeTab === "listening" && <ListeningLab />}
       {activeTab === "paragraph" && <ParagraphLab />}
       {activeTab === "speaking" && <SpeakingLab />}
       {activeTab === "travel" && <TravelModeLab />}

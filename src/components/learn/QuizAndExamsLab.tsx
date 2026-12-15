@@ -1,10 +1,11 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Award, CheckCircle2, Clock, FileSpreadsheet, Sparkles } from "lucide-react";
 import { useWordQuest } from "@/context/WordQuestContext";
 import { EXAMS_CATALOG, EXAM_QUESTIONS } from "@/data/wordquestData";
 import { CEFRLevel } from "@/types/wordquest";
+import { getWordMeaningInNative, UI_STRINGS } from "@/lib/i18n";
 
 type QuizType =
   | "daily"
@@ -14,15 +15,28 @@ type QuizType =
   | "listening_visual"
   | "timed";
 
+function shuffleStable<T>(arr: T[], seed: number): T[] {
+  const copy = [...arr];
+  let s = seed + 3;
+  for (let i = copy.length - 1; i > 0; i--) {
+    s = (s * 9301 + 49297) % 233280;
+    const j = s % (i + 1);
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
 export function QuizAndExamsLab({ mode }: { mode: "quiz" | "exams" }) {
   const { user, allWords, recordWordAttempt, addXPAndCoins, updateSkill } =
     useWordQuest();
+  const t = UI_STRINGS[user.uiLanguage] ?? UI_STRINGS.en;
 
   const [quizType, setQuizType] = useState<QuizType>("daily");
   const [quizIndex, setQuizIndex] = useState(0);
   const [quizCorrect, setQuizCorrect] = useState(0);
   const [quizWrongWords, setQuizWrongWords] = useState<string[]>([]);
   const [quizFinished, setQuizFinished] = useState(false);
+  const [timedLeft, setTimedLeft] = useState(20);
 
   // Sınav Merkezi State
   const [examFilter, setExamFilter] = useState<"all" | "language" | "academic">("all");
@@ -37,7 +51,7 @@ export function QuizAndExamsLab({ mode }: { mode: "quiz" | "exams" }) {
     const pool = langWords.length >= 4 ? langWords : allWords;
     if (quizType === "difficult") {
       const hard = pool.filter((w) => (user.wordProgress[w.id]?.wrongCount ?? 0) > 0);
-      return hard.length > 0 ? hard.slice(0, 5) : pool.slice(0, 5);
+      return (hard.length > 0 ? hard : pool).slice(0, 5);
     }
     return pool.slice(0, 5);
   }, [allWords, quizType, user.activeLanguageCode, user.wordProgress]);
@@ -46,11 +60,49 @@ export function QuizAndExamsLab({ mode }: { mode: "quiz" | "exams" }) {
 
   const quizOptions = useMemo(() => {
     if (!currentQuizWord) return [];
-    const others = allWords
-      .filter((w) => w.id !== currentQuizWord.id)
+    const sameLangOthers = allWords
+      .filter((w) => w.id !== currentQuizWord.id && w.languageCode === currentQuizWord.languageCode)
       .slice(0, 3);
-    return [currentQuizWord, ...others].sort((a, b) => a.id.localeCompare(b.id));
-  }, [allWords, currentQuizWord]);
+    const fallbackOthers = allWords.filter((w) => w.id !== currentQuizWord.id).slice(0, 3);
+    const others = sameLangOthers.length >= 3 ? sameLangOthers : fallbackOthers;
+    return shuffleStable([currentQuizWord, ...others.slice(0, 3)], quizIndex + 7);
+  }, [allWords, currentQuizWord, quizIndex]);
+
+  // Timed quiz countdown
+  useEffect(() => {
+    if (mode !== "quiz" || quizType !== "timed" || quizFinished) return;
+    const timer = setInterval(() => {
+      setTimedLeft((t) => {
+        if (t <= 1) {
+          setQuizFinished(true);
+          return 0;
+        }
+        return t - 1;
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [mode, quizType, quizFinished]);
+
+  const activeQuestions = useMemo(() => {
+    const base = EXAM_QUESTIONS.filter(
+      (q) =>
+        (activeExamId === "custom" ||
+          !activeExamId ||
+          q.examId === activeExamId ||
+          activeExamId === "yds") &&
+        (customCEFR === "ALL" || q.cefr === customCEFR)
+    );
+    return (base.length > 0 ? base : EXAM_QUESTIONS).slice(0, customCount);
+  }, [activeExamId, customCEFR, customCount]);
+
+  const examScore = useMemo(() => {
+    if (!examSubmitted) return 0;
+    let ok = 0;
+    for (const q of activeQuestions) {
+      if (examAnswers[q.id] === q.correctIndex) ok++;
+    }
+    return Math.round((ok / Math.max(1, activeQuestions.length)) * 100);
+  }, [activeQuestions, examAnswers, examSubmitted]);
 
   const handleQuizAnswer = (selectedId: string) => {
     if (!currentQuizWord) return;
@@ -77,6 +129,7 @@ export function QuizAndExamsLab({ mode }: { mode: "quiz" | "exams" }) {
     setQuizCorrect(0);
     setQuizWrongWords([]);
     setQuizFinished(false);
+    setTimedLeft(20);
   };
 
   if (mode === "quiz") {
@@ -89,7 +142,7 @@ export function QuizAndExamsLab({ mode }: { mode: "quiz" | "exams" }) {
             { id: "difficult", label: "Zor Kelimeler Testi" },
             { id: "level", label: "Seviye Testi (A1–C2)" },
             { id: "listening_visual", label: "Dinleme / Görsel" },
-            { id: "timed", label: "Karma / Zamanlı" },
+            { id: "timed", label: "Zamanlı Meydan Okuma (20 sn)" },
           ].map((qt) => (
             <button
               key={qt.id}
@@ -107,15 +160,20 @@ export function QuizAndExamsLab({ mode }: { mode: "quiz" | "exams" }) {
         </div>
 
         {!quizFinished && currentQuizWord ? (
-          <div className="rounded-3xl bg-[var(--bg-card)] border border-[var(--border-color)] p-6 space-y-4">
+          <div className="wq-card rounded-3xl p-6 space-y-4">
             <div className="flex justify-between text-xs text-[var(--text-secondary)]">
               <span>
                 Soru {quizIndex + 1} / {quizPool.length}
               </span>
-              <span>CEFR {currentQuizWord.cefr}</span>
+              <div className="flex items-center gap-3">
+                {quizType === "timed" && (
+                  <span className="font-bold text-amber-400">⏱ {timedLeft} sn</span>
+                )}
+                <span>CEFR {currentQuizWord.cefr}</span>
+              </div>
             </div>
             <div className="text-2xl font-bold">
-              &ldquo;{currentQuizWord.word}&rdquo; kelimesinin anlamı nedir?
+              &ldquo;{currentQuizWord.word}&rdquo; {t.meaningPrompt}
             </div>
             <p className="text-xs text-[var(--text-secondary)] italic">
               Örnek: {currentQuizWord.exampleSentence}
@@ -128,13 +186,13 @@ export function QuizAndExamsLab({ mode }: { mode: "quiz" | "exams" }) {
                   onClick={() => handleQuizAnswer(opt.id)}
                   className="p-3.5 rounded-2xl bg-[var(--bg-muted)] border border-[var(--border-color)] hover:border-blue-400 text-left text-sm font-medium"
                 >
-                  {opt.translationTr}
+                  {getWordMeaningInNative(opt, user.uiLanguage)}
                 </button>
               ))}
             </div>
           </div>
         ) : (
-          <div className="rounded-3xl bg-[var(--bg-card)] border border-[var(--border-color)] p-6 space-y-4">
+          <div className="wq-card rounded-3xl p-6 space-y-4">
             <div className="flex items-center gap-3">
               <Award className="w-8 h-8 text-amber-400" />
               <div>
@@ -164,33 +222,13 @@ export function QuizAndExamsLab({ mode }: { mode: "quiz" | "exams" }) {
     );
   }
 
-  // Sınav Merkezi (Bölüm 7)
   const filteredExams = EXAMS_CATALOG.filter(
     (ex) => examFilter === "all" || ex.category === examFilter
   );
 
-  const activeQuestions = useMemo(() => {
-    const base = EXAM_QUESTIONS.filter(
-      (q) =>
-        (activeExamId === "custom" || !activeExamId || q.examId === activeExamId || activeExamId === "yds") &&
-        (customCEFR === "ALL" || q.cefr === customCEFR)
-    );
-    return (base.length > 0 ? base : EXAM_QUESTIONS).slice(0, customCount);
-  }, [activeExamId, customCEFR, customCount]);
-
-  const examScore = useMemo(() => {
-    if (!examSubmitted) return 0;
-    let ok = 0;
-    for (const q of activeQuestions) {
-      if (examAnswers[q.id] === q.correctIndex) ok++;
-    }
-    return Math.round((ok / Math.max(1, activeQuestions.length)) * 100);
-  }, [activeQuestions, examAnswers, examSubmitted]);
-
   return (
     <div className="space-y-6">
-      {/* Akıllı Sınav Oluşturucu + Sınav Tahmin Analizi */}
-      <div className="rounded-3xl bg-gradient-to-r from-blue-950/50 to-purple-950/50 border border-blue-500/30 p-5 text-white">
+      <div className="rounded-3xl bg-gradient-to-r from-blue-950/60 to-purple-950/60 border border-blue-500/30 p-5 text-white">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-2 text-xs font-bold text-teal-300">
@@ -237,9 +275,8 @@ export function QuizAndExamsLab({ mode }: { mode: "quiz" | "exams" }) {
         </div>
       </div>
 
-      {/* Aktif Sınav Çözüm Alanı */}
       {activeExamId && (
-        <div className="rounded-3xl bg-[var(--bg-card)] border border-[var(--border-color)] p-6 space-y-5">
+        <div className="wq-card rounded-3xl p-6 space-y-5">
           <div className="flex items-center justify-between">
             <h3 className="font-bold text-lg">
               Deneme Sınavı ({activeExamId.toUpperCase()})
@@ -317,7 +354,6 @@ export function QuizAndExamsLab({ mode }: { mode: "quiz" | "exams" }) {
         </div>
       )}
 
-      {/* Kategori Filtresi & Sınav Kataloğu */}
       <div className="flex gap-2">
         {[
           { id: "all", label: "Tümü" },
@@ -343,7 +379,7 @@ export function QuizAndExamsLab({ mode }: { mode: "quiz" | "exams" }) {
         {filteredExams.map((ex) => (
           <div
             key={ex.id}
-            className="rounded-2xl bg-[var(--bg-card)] border border-[var(--border-color)] p-4 flex flex-col justify-between"
+            className="wq-card rounded-2xl p-4 flex flex-col justify-between"
           >
             <div>
               <div className="flex items-center justify-between">

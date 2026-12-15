@@ -17,6 +17,7 @@ import {
   calculateWordCEFR,
   getVerifiedWordCount,
 } from "@/lib/algorithms";
+import { UI_STRINGS } from "@/lib/i18n";
 
 export default function ProfilePage() {
   const {
@@ -30,6 +31,7 @@ export default function ProfilePage() {
     exportUserData,
     resetAllData,
   } = useWordQuest();
+  const t = UI_STRINGS[user.uiLanguage] ?? UI_STRINGS.en;
 
   const [storeMsg, setStoreMsg] = useState<string | null>(null);
 
@@ -133,7 +135,7 @@ export default function ProfilePage() {
       {/* Dillerim & Öğrenme Takvimi (Bölüm 16 & Modül 7) */}
       <div className="grid lg:grid-cols-2 gap-6">
         <section className="rounded-3xl bg-[var(--bg-card)] border border-[var(--border-color)] p-6 space-y-3">
-          <h2 className="font-bold text-base">Dillerim (Bağımsız İlerleme)</h2>
+          <h2 className="font-bold text-base">{t.profileMyLangs}</h2>
           {user.languages.map((l) => {
             const info = SUPPORTED_LANGUAGES.find((s) => s.code === l.languageCode);
             return (
@@ -159,7 +161,7 @@ export default function ProfilePage() {
         <section className="rounded-3xl bg-[var(--bg-card)] border border-[var(--border-color)] p-6 space-y-3">
           <h2 className="font-bold text-base flex items-center gap-2">
             <Calendar className="w-4 h-4 text-orange-400" />
-            Seri Takvimi & Çalışma Geçmişi (En Uzun: {user.longestStreak} Gün)
+            {t.profileCalendar} ({user.longestStreak} {t.streakDaysLabel})
           </h2>
           <div className="grid grid-cols-7 gap-2 text-center text-xs">
             {user.studyHistory.map((h) => (
@@ -188,7 +190,7 @@ export default function ProfilePage() {
 
       {/* Ödevlerim (Bölüm 15) */}
       <section className="rounded-3xl bg-[var(--bg-card)] border border-[var(--border-color)] p-6 space-y-3">
-        <h2 className="font-bold text-base">Aktif Ödevler (Bireysel & Sınıf)</h2>
+        <h2 className="font-bold text-base">{t.profileAssignments}</h2>
         <div className="grid sm:grid-cols-2 gap-3">
           {user.assignments.map((a) => (
             <div
@@ -224,7 +226,7 @@ export default function ProfilePage() {
           <div>
             <h2 className="font-bold text-lg flex items-center gap-2">
               <ShoppingBag className="w-5 h-5 text-purple-400" />
-              Kozmetik Mağaza (Bakiye: 🪙 {user.totalCoins})
+              {t.profileStore} (🪙 {user.totalCoins})
             </h2>
             <p className="text-xs text-[var(--text-secondary)]">
               Temel kelime öğrenme, sınav hazırlığı ve yarışmalar asla ücretli duvarın arkasına konulmaz.
@@ -291,7 +293,7 @@ export default function ProfilePage() {
       {/* GDPR / KVKK Veri Yönetimi (Bölüm 28) */}
       <section className="rounded-3xl bg-[var(--bg-card)] border border-[var(--border-color)] p-6 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 className="font-bold text-sm">GDPR / KVKK Veri Gizliliği</h3>
+          <h3 className="font-bold text-sm">{t.profileGDPR}</h3>
           <p className="text-xs text-[var(--text-secondary)]">
             Tüm öğrenme geçmişinizi JSON olarak dışa aktarabilir veya yerel verilerinizi sıfırlayabilirsiniz.
           </p>

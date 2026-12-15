@@ -2,11 +2,12 @@
 
 import React, { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRight, CheckCircle2, Globe2, ShieldCheck, Sparkles, Target } from "lucide-react";
+import { ArrowRight, CheckCircle2, Globe, Globe2, ShieldCheck, Sparkles, Target } from "lucide-react";
 import { useWordQuest } from "@/context/WordQuestContext";
 import { SUPPORTED_LANGUAGES, WORD_BANK } from "@/data/wordquestData";
 import { AgeGroup, LearningGoal } from "@/types/wordquest";
 import { getPedagogicalMode, getRecommendedDailyGoal } from "@/lib/algorithms";
+import { NATIVE_LANGUAGES, UI_STRINGS } from "@/lib/i18n";
 
 const GOALS: { id: LearningGoal; title: string; desc: string; icon: string }[] = [
   { id: "new_language", title: "Yeni bir dil öğrenmek istiyorum", desc: "Sıfırdan temelleri atarak adım adım ilerle.", icon: "🌱" },
@@ -26,9 +27,10 @@ const AGE_GROUPS: { id: AgeGroup; label: string; approach: string }[] = [
 
 export default function OnboardingPage() {
   const router = useRouter();
-  const { completeOnboarding } = useWordQuest();
+  const { user, setUILanguage, completeOnboarding } = useWordQuest();
+  const t = UI_STRINGS[user.uiLanguage] ?? UI_STRINGS.en;
 
-  const [step, setStep] = useState<1 | 2 | 3 | 4 | 5>(1);
+  const [step, setStep] = useState<0 | 1 | 2 | 3 | 4 | 5>(0);
   const [goal, setGoal] = useState<LearningGoal>("new_language");
   const [ageGroup, setAgeGroup] = useState<AgeGroup>("18-25");
   const [selectedLangs, setSelectedLangs] = useState<string[]>(["en", "de"]);
@@ -98,16 +100,64 @@ export default function OnboardingPage() {
             <span>WordQuest Kurulum Sihirbazı</span>
           </div>
           <span className="text-xs text-[var(--text-secondary)]">
-            Adım {Math.min(step, 4)} / 4
+            {step === 0 ? "0 / 4" : `${Math.min(step, 4)} / 4`}
           </span>
         </div>
 
         <div className="w-full h-2 rounded-full bg-[var(--bg-muted)] mb-8 overflow-hidden">
           <div
             className="h-full bg-gradient-to-r from-teal-400 via-blue-500 to-purple-500 transition-all"
-            style={{ width: `${(Math.min(step, 4) / 4) * 100}%` }}
+            style={{ width: `${((step === 0 ? 0.5 : Math.min(step, 4)) / 4) * 100}%` }}
           />
         </div>
+
+        {/* Ekran 0: Küresel Ana Dil Seçimi */}
+        {step === 0 && (
+          <div className="space-y-5">
+            <div>
+              <h1 className="text-2xl font-bold flex items-center gap-2">
+                <Globe className="w-6 h-6 text-teal-400" />
+                {t.chooseNativeTitle}
+              </h1>
+              <p className="text-sm text-[var(--text-secondary)] mt-1">
+                {t.chooseNativeDesc}
+              </p>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+              {NATIVE_LANGUAGES.map((nl) => (
+                <button
+                  key={nl.code}
+                  type="button"
+                  onClick={() => {
+                    setUILanguage(nl.code);
+                    if (selectedLangs.includes(nl.code) && selectedLangs.length === 1) {
+                      setSelectedLangs([nl.code === "en" ? "es" : "en"]);
+                    }
+                  }}
+                  className={`p-3.5 rounded-2xl border text-left transition-all ${
+                    user.uiLanguage === nl.code
+                      ? "border-teal-400 bg-teal-500/15"
+                      : "border-[var(--border-color)] bg-[var(--bg-muted)] hover:border-teal-400/50"
+                  }`}
+                >
+                  <div className="inline-block px-2 py-0.5 rounded-lg bg-indigo-500/15 text-indigo-400 text-xs font-black mb-1.5">
+                    {nl.shortCode}
+                  </div>
+                  <div className="font-bold text-sm">{nl.label}</div>
+                </button>
+              ))}
+            </div>
+            <div className="flex justify-end pt-2">
+              <button
+                type="button"
+                onClick={() => setStep(1)}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-teal-500 to-blue-600 text-white font-semibold text-sm"
+              >
+                {user.uiLanguage === "tr" ? "Devam Et" : "Continue"} <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Ekran 1: Hedef Seçimi */}
         {step === 1 && (
@@ -139,13 +189,20 @@ export default function OnboardingPage() {
                 </button>
               ))}
             </div>
-            <div className="flex justify-end pt-2">
+            <div className="flex justify-between pt-2">
+              <button
+                type="button"
+                onClick={() => setStep(0)}
+                className="px-4 py-2 rounded-xl bg-[var(--bg-muted)] text-sm font-medium"
+              >
+                {user.uiLanguage === "tr" ? "Ana Dil" : "Native Lang"}
+              </button>
               <button
                 type="button"
                 onClick={() => setStep(2)}
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-teal-500 to-blue-600 text-white font-semibold text-sm"
               >
-                Devam Et <ArrowRight className="w-4 h-4" />
+                {user.uiLanguage === "tr" ? "Devam Et" : "Continue"} <ArrowRight className="w-4 h-4" />
               </button>
             </div>
           </div>
