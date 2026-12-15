@@ -17,6 +17,7 @@ import {
   GrammarLab,
   ListeningLab,
 } from "@/components/learn/GrammarAndListeningLab";
+import { VisualAndCameraLab } from "@/components/learn/VisualAndCameraLab";
 
 type LearnTab =
   | "cards"
@@ -24,6 +25,7 @@ type LearnTab =
   | "exams"
   | "grammar"
   | "listening"
+  | "visual"
   | "paragraph"
   | "speaking"
   | "travel"
@@ -36,6 +38,7 @@ const TABS: { id: LearnTab; label: string }[] = [
   { id: "exams", label: "Sınav Merkezi" },
   { id: "grammar", label: "Dil Bilgisi & Fiiller" },
   { id: "listening", label: "Dinleme & Hikâye" },
+  { id: "visual", label: "Görsel & Kamera" },
   { id: "paragraph", label: "Paragraf & Çeviri" },
   { id: "speaking", label: "Konuşma Lab" },
   { id: "travel", label: "Seyahat Modu" },
@@ -54,6 +57,7 @@ function LearnPageInner() {
     { id: "exams", label: t.tabExams },
     { id: "grammar", label: t.tabGrammar },
     { id: "listening", label: t.tabListening },
+    { id: "visual", label: "Visual & Camera" },
     { id: "paragraph", label: t.tabParagraph },
     { id: "speaking", label: t.tabSpeaking },
     { id: "travel", label: t.tabTravel },
@@ -104,6 +108,7 @@ function LearnPageInner() {
       {activeTab === "exams" && <QuizAndExamsLab mode="exams" />}
       {activeTab === "grammar" && <GrammarLab />}
       {activeTab === "listening" && <ListeningLab />}
+      {activeTab === "visual" && <VisualAndCameraLab />}
       {activeTab === "paragraph" && <ParagraphLab />}
       {activeTab === "speaking" && <SpeakingLab />}
       {activeTab === "travel" && <TravelModeLab />}

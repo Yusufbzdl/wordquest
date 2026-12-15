@@ -78,6 +78,11 @@ export default function CompetePage() {
     return all.sort((a, b) => b[metric] - a[metric]);
   }, [currentUserEntry, metric, scope]);
 
+  const currentLeagueIndex = Math.max(
+    0,
+    LEAGUES.indexOf(currentUserEntry.league)
+  );
+
   const sendChat = (e: React.FormEvent) => {
     e.preventDefault();
     if (!chatMsg.trim()) return;
@@ -111,19 +116,19 @@ export default function CompetePage() {
       <section className="grid sm:grid-cols-3 gap-3">
         {[
           {
-            title: "60 Saniyede Kelime Avı",
+            title: t.ev1Title,
             reward: "+120 XP · +40 Coin",
-            status: "Canlı · 142 Katılımcı",
+            status: t.ev1Status,
           },
           {
-            title: "20 Soruluk Hızlı Çeviri",
-            reward: "+150 XP · Sezon Puanı",
-            status: "18:00 Oturumu",
+            title: t.ev2Title,
+            reward: "+150 XP",
+            status: t.ev2Status,
           },
           {
-            title: "Haftalık Adam Asmaca Turnuvası",
-            reward: "Özel Profil Çerçevesi",
-            status: "Hafta Sonu Finali",
+            title: t.ev3Title,
+            reward: "🏆 +250 XP",
+            status: t.ev3Status,
           },
         ].map((ev) => (
           <div
@@ -141,7 +146,7 @@ export default function CompetePage() {
               className="mt-3 px-3 py-1.5 rounded-xl bg-amber-500/20 text-amber-400 text-xs font-bold hover:bg-amber-500/30"
             >
               <Zap className="w-3.5 h-3.5 inline mr-1" />
-              Etkinliğe Katıl (+30 XP)
+              {t.joinEvent}
             </button>
           </div>
         ))}
@@ -150,10 +155,10 @@ export default function CompetePage() {
       {/* 7 Lig Sistemi */}
       <section className="rounded-3xl bg-[var(--bg-card)] border border-[var(--border-color)] p-5">
         <div className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)] mb-3">
-          Haftalık Lig Basamakları (Mevcut Ligin: {currentUserEntry.league})
+          {t.leagueTiersLabel} ({t.leagueNames[currentLeagueIndex]})
         </div>
         <div className="grid grid-cols-7 gap-1.5 text-center text-xs">
-          {LEAGUES.map((lg) => (
+          {LEAGUES.map((lg, i) => (
             <div
               key={lg}
               className={`py-2 px-1 rounded-xl font-bold border ${
@@ -162,7 +167,7 @@ export default function CompetePage() {
                   : "bg-[var(--bg-muted)] border-[var(--border-color)] text-[var(--text-secondary)]"
               }`}
             >
-              {lg}
+              {t.leagueNames[i]}
             </div>
           ))}
         </div>
@@ -173,12 +178,12 @@ export default function CompetePage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap gap-1.5">
             {[
-              { id: "xp", label: "Toplam XP" },
-              { id: "verifiedWords", label: "Doğrulanmış Kelime" },
-              { id: "accuracyRate", label: "Doğruluk %" },
-              { id: "streakDays", label: "En Uzun Seri" },
-              { id: "examBestScore", label: "Sınav Puanı" },
-              { id: "gameWins", label: "Oyun Başarısı" },
+              { id: "xp", label: t.metricXP },
+              { id: "verifiedWords", label: t.metricWords },
+              { id: "accuracyRate", label: t.metricAccuracy },
+              { id: "streakDays", label: t.metricStreak },
+              { id: "examBestScore", label: t.metricExam },
+              { id: "gameWins", label: t.metricGames },
             ].map((m) => (
               <button
                 key={m.id}
@@ -197,9 +202,9 @@ export default function CompetePage() {
 
           <div className="flex gap-1.5">
             {[
-              { id: "world", label: "Dünya" },
-              { id: "country", label: "Türkiye" },
-              { id: "friends", label: "Arkadaşlar" },
+              { id: "world", label: t.scopeGlobal },
+              { id: "country", label: t.scopeCountry },
+              { id: "friends", label: t.scopeFriends },
             ].map((s) => (
               <button
                 key={s.id}
@@ -219,7 +224,7 @@ export default function CompetePage() {
 
         <div className="flex items-center gap-2 p-3 rounded-xl bg-blue-500/10 border border-blue-500/30 text-xs text-blue-300">
           <ShieldCheck className="w-4 h-4 shrink-0" />
-          Manipülasyon Önleme Kuralı: Sıralamalarda yalnızca aralıklı tekrar (SRS) algoritmasıyla doğrulanmış kelimeler esas alınır.
+          {t.antiCheatRule}
         </div>
 
         <div className="space-y-2">
@@ -240,7 +245,7 @@ export default function CompetePage() {
                     {entry.username} {entry.isCurrentUser && "(Sen)"}
                   </div>
                   <div className="text-[11px] text-[var(--text-secondary)]">
-                    {entry.league} Ligi · {entry.country}
+                    {t.leagueNames[LEAGUES.indexOf(entry.league)] ?? entry.league} · {entry.country}
                   </div>
                 </div>
               </div>
@@ -258,7 +263,7 @@ export default function CompetePage() {
         <div className="flex items-center justify-between">
           <h2 className="font-bold text-base flex items-center gap-2">
             <MessageSquare className="w-4 h-4 text-purple-400" />
-            Dil Değişim Topluluğu (Otomatik Moderasyonlu)
+            {t.communityTitle}
           </h2>
           {user.parentalControlsEnabled && (
             <span className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400">
@@ -301,14 +306,14 @@ export default function CompetePage() {
             type="text"
             value={chatMsg}
             onChange={(e) => setChatMsg(e.target.value)}
-            placeholder="Pratik odasına mesaj yaz..."
+            placeholder={t.communityPlaceholder}
             className="flex-1 px-4 py-2 rounded-xl bg-[var(--bg-muted)] border border-[var(--border-color)] text-xs"
           />
           <button
             type="submit"
             className="px-4 py-2 rounded-xl bg-purple-600 text-white text-xs font-bold"
           >
-            Gönder
+            {t.sendBtn}
           </button>
         </form>
       </section>

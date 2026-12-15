@@ -188,7 +188,8 @@ export function buildDailySmartPlan(
   allWords: WordItem[],
   progressMap: Record<string, UserWordProgress>,
   activeLang: string,
-  nowMs = 0
+  nowMs = 0,
+  userLevel?: CEFRLevel
 ) {
   const langWords = allWords.filter((w) => w.languageCode === activeLang);
   const dueReviews = langWords
@@ -200,9 +201,11 @@ export function buildDailySmartPlan(
     )
     .slice(0, 15);
 
-  const newWords = langWords
-    .filter((w) => !progressMap[w.id])
-    .slice(0, 10);
+  const unseen = langWords.filter((w) => !progressMap[w.id]);
+  const levelMatched = userLevel
+    ? unseen.filter((w) => w.cefr === userLevel)
+    : unseen;
+  const newWords = (levelMatched.length >= 5 ? levelMatched : unseen).slice(0, 10);
 
   const difficultWords = langWords.filter((w) => {
     const p = progressMap[w.id];

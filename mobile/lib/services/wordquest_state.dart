@@ -1,0 +1,208 @@
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../data/sample_data.dart';
+import '../models/wordquest_models.dart';
+
+class WordQuestState extends ChangeNotifier {
+  bool isDarkMode = true;
+  String appLanguage = 'tr'; // tr, en, de
+  String activeTargetLanguage = 'en';
+  int streakDays = 12;
+  int totalXP = 2200;
+  int totalCoins = 1250;
+  int dailyGoal = 25;
+  int todayLearned = 18;
+  int skillAvg = 53;
+
+  final Map<String, List<WordItem>> _loadedPacks = {};
+  final Set<String> _loadingLangs = {};
+
+  final Map<String, WordProgress> wordProgress = {
+    'en_1': const WordProgress(
+      wordId: 'en_1',
+      stage: 4,
+      correctCount: 18,
+      wrongCount: 2,
+      recallProbability: 92,
+      verifiedBySRS: true,
+    ),
+    'en_3': const WordProgress(
+      wordId: 'en_3',
+      stage: 3,
+      correctCount: 6,
+      wrongCount: 1,
+      recallProbability: 86,
+      verifiedBySRS: true,
+    ),
+  };
+
+  WordQuestState() {
+    ensurePackLoaded(activeTargetLanguage);
+  }
+
+  CEFRLevel _parseCEFR(String s) {
+    switch (s) {
+      case 'A1':
+        return CEFRLevel.a1;
+      case 'A2':
+        return CEFRLevel.a2;
+      case 'B1':
+        return CEFRLevel.b1;
+      case 'B2':
+        return CEFRLevel.b2;
+      case 'C1':
+        return CEFRLevel.c1;
+      default:
+        return CEFRLevel.c2;
+    }
+  }
+
+  Future<void> ensurePackLoaded(String code) async {
+    if (_loadedPacks.containsKey(code) || _loadingLangs.contains(code)) return;
+    _loadingLangs.add(code);
+    try {
+      final raw = await rootBundle.loadString('assets/vocab/$code.json');
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      final rows = (decoded['words'] as List<dynamic>? ?? []);
+      final existing = mobileWordBank
+          .where((w) => w.languageCode == code)
+          .map((w) => w.word.toLowerCase())
+          .toSet();
+
+      final items = <WordItem>[];
+      for (final r in rows) {
+        final tuple = r as List<dynamic>;
+        final word = tuple[0].toString();
+        if (existing.contains(word.toLowerCase())) continue;
+        final cefrStr = tuple[1].toString();
+        final rank = tuple[2] as int;
+        items.add(WordItem(
+          id: '${code}_freq_$rank',
+          languageCode: code,
+          word: word,
+          translationTr: '$word ($cefrStr #$rank)',
+          translationEn: '$word ($cefrStr #$rank)',
+          ipa: '/${word.toLowerCase()}/',
+          partOfSpeech: 'noun',
+          cefr: _parseCEFR(cefrStr),
+          exampleSentence: '$word — #$rank',
+          exampleTranslationTr: '$word ($cefrStr)',
+          emoji: '📘',
+        ));
+      }
+      _loadedPacks[code] = items;
+      notifyListeners();
+    } catch (_) {
+      // Fallback to curated bank
+    } finally {
+      _loadingLangs.remove(code);
+    }
+  }
+
+  void toggleTheme() {
+    isDarkMode = !isDarkMode;
+    notifyListeners();
+  }
+
+  void setAppLanguage(String code) {
+    appLanguage = code;
+    notifyListeners();
+  }
+
+  void setTargetLanguage(String code) {
+    activeTargetLanguage = code;
+    ensurePackLoaded(code);
+    notifyListeners();
+  }
+
+  List<WordItem> get activeWords {
+    final curated = mobileWordBank
+        .where((w) => w.languageCode == activeTargetLanguage)
+        .toList();
+    final pack = _loadedPacks[activeTargetLanguage] ?? const <WordItem>[];
+    final combined = [...curated, ...pack];
+    if (combined.isEmpty) {
+      return List<WordItem>.from(mobileWordBank)
+        ..sort((a, b) => a.cefr.index.compareTo(b.cefr.index));
+    }
+    combined.sort((a, b) => a.cefr.index.compareTo(b.cefr.index));
+    return combined;
+  }
+
+  CEFRLevel get currentLevel {
+    if (skillAvg >= 82 && verifiedWordCount >= 20) return CEFRLevel.c2;
+    if (skillAvg >= 68 && verifiedWordCount >= 12) return CEFRLevel.c1;
+    if (skillAvg >= 55 && verifiedWordCount >= 6) return CEFRLevel.b2;
+    if (skillAvg >= 42) return CEFRLevel.b1;
+    if (skillAvg >= 25) return CEFRLevel.a2;
+    return CEFRLevel.a1;
+  }
+
+  List<WordItem> get levelMatchedWords {
+    final base = activeWords;
+    final minIdx = currentLevel.index;
+    final fromCurrentUp = base.where((w) => w.cefr.index >= minIdx).toList();
+    final belowCurrent = base.where((w) => w.cefr.index < minIdx).toList();
+    return [...fromCurrentUp, ...belowCurrent];
+  }
+
+  int get verifiedWordCount =>
+      wordProgress.values.where((p) => p.verifiedBySRS).length;
+
+  void recordWordAttempt(WordItem word, bool isCorrect) {
+    final prev = wordProgress[word.id];
+    final nextStage = isCorrect
+        ? ((prev?.stage ?? 0) + 1).clamp(0, 4)
+        : ((prev?.stage ?? 0) - 1).clamp(0, 4);
+    final correct = (prev?.correctCount ?? 0) + (isCorrect ? 1 : 0);
+    final wrong = (prev?.wrongCount ?? 0) + (isCorrect ? 0 : 1);
+    final total = correct + wrong;
+    final recall = total == 0 ? 50 : ((correct / total) * 100).round();
+
+    wordProgress[word.id] = WordProgress(
+      wordId: word.id,
+      stage: nextStage,
+      correctCount: correct,
+      wrongCount: wrong,
+      recallProbability: recall,
+      verifiedBySRS: (prev?.verifiedBySRS ?? false) || isCorrect,
+    );
+
+    if (isCorrect) {
+      totalXP += 15;
+      totalCoins += 5;
+      todayLearned += 1;
+      skillAvg = (skillAvg + 1).clamp(0, 100);
+    } else {
+      totalXP += 4;
+    }
+    notifyListeners();
+  }
+
+  void addReward(int xp, int coins) {
+    totalXP += xp;
+    totalCoins += coins;
+    notifyListeners();
+  }
+
+  bool spendCoins(int amount) {
+    if (totalCoins < amount) return false;
+    totalCoins -= amount;
+    notifyListeners();
+    return true;
+  }
+
+  void applyPlacementResult(CEFRLevel level) {
+    final map = {
+      CEFRLevel.a1: 20,
+      CEFRLevel.a2: 35,
+      CEFRLevel.b1: 50,
+      CEFRLevel.b2: 65,
+      CEFRLevel.c1: 78,
+      CEFRLevel.c2: 90,
+    };
+    skillAvg = map[level] ?? 30;
+    notifyListeners();
+  }
+}

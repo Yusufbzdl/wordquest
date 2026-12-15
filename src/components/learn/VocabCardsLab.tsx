@@ -5,6 +5,7 @@ import { Bookmark, Check, RotateCcw, Volume2, X } from "lucide-react";
 import { useWordQuest } from "@/context/WordQuestContext";
 import { speakText } from "@/lib/speech";
 import { getWordMeaningInNative, UI_STRINGS } from "@/lib/i18n";
+import { calculateGeneralCEFR, getVerifiedWordCount } from "@/lib/algorithms";
 import { WordItem } from "@/types/wordquest";
 
 type LearningMethod =
@@ -16,12 +17,23 @@ type LearningMethod =
   | "visual_match";
 
 export function VocabCardsLab() {
-  const { user, allWords, recordWordAttempt, toggleNotebook } = useWordQuest();
+  const { user, allWords, activeLanguageProfile, recordWordAttempt, toggleNotebook } = useWordQuest();
   const t = UI_STRINGS[user.uiLanguage] ?? UI_STRINGS.en;
+  const userLevel = calculateGeneralCEFR(
+    getVerifiedWordCount(user, user.activeLanguageCode),
+    activeLanguageProfile.skills
+  ).level;
+
   const langWords = useMemo(() => {
+    // Yalnızca üstte seçilen aktif dilin kelimeleri; düşükten yükseğe (kullanıcı seviyesinden C2'ye) sıralı
+    const order: Record<string, number> = { A1: 1, A2: 2, B1: 3, B2: 4, C1: 5, C2: 6 };
     const filtered = allWords.filter((w) => w.languageCode === user.activeLanguageCode);
-    return filtered.length > 0 ? filtered : allWords;
-  }, [allWords, user.activeLanguageCode]);
+    const minOrder = order[userLevel] ?? 1;
+    // Kullanıcının mevcut seviyesinden başlayıp yukarı doğru (örn. A2 -> B1 -> B2 -> C1 -> C2), sonra kalanlar
+    const fromUserLevelUp = filtered.filter((w) => (order[w.cefr] ?? 1) >= minOrder);
+    const belowUserLevel = filtered.filter((w) => (order[w.cefr] ?? 1) < minOrder);
+    return [...fromUserLevelUp, ...belowUserLevel];
+  }, [allWords, user.activeLanguageCode, userLevel]);
 
   const [index, setIndex] = useState(0);
   const [method, setMethod] = useState<LearningMethod>("card");

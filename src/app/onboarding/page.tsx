@@ -1,13 +1,15 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, CheckCircle2, Globe, Globe2, ShieldCheck, Sparkles, Target } from "lucide-react";
 import { useWordQuest } from "@/context/WordQuestContext";
 import { SUPPORTED_LANGUAGES, WORD_BANK } from "@/data/wordquestData";
-import { AgeGroup, LearningGoal } from "@/types/wordquest";
+import { AgeGroup, CEFRLevel, LearningGoal, WordItem } from "@/types/wordquest";
 import { getPedagogicalMode, getRecommendedDailyGoal } from "@/lib/algorithms";
 import { NATIVE_LANGUAGES, UI_STRINGS } from "@/lib/i18n";
+
+const LEVELS_ORDER: CEFRLevel[] = ["A1", "A2", "B1", "B2", "C1", "C2"];
 
 const GOALS: { id: LearningGoal; title: string; desc: string; icon: string }[] = [
   { id: "new_language", title: "Yeni bir dil öğrenmek istiyorum", desc: "Sıfırdan temelleri atarak adım adım ilerle.", icon: "🌱" },
@@ -35,17 +37,87 @@ export default function OnboardingPage() {
   const [ageGroup, setAgeGroup] = useState<AgeGroup>("18-25");
   const [selectedLangs, setSelectedLangs] = useState<string[]>(["en", "de"]);
 
-  // Ekran 4: Adaptif Başlangıç Kelime Tanıma Testi
-  const testWords = useMemo(() => {
-    const primary = selectedLangs[0] ?? "en";
-    const pool = WORD_BANK.filter((w) => w.languageCode === primary);
-    return (pool.length > 0 ? pool : WORD_BANK).slice(0, 6);
-  }, [selectedLangs]);
+  // Ekran 4: Seçilen tek bir dil için A1->A2->B1->B2->C1->C2 sık kullanılan gündelik kelimelerle sıralı test
+  const [packWords, setPackWords] = useState<WordItem[]>([]);
+  const [activeTestLang, setActiveTestLang] = useState<string>("en");
 
-  const [testIndex, setTestIndex] = useState(0);
+  useEffect(() => {
+    if (!selectedLangs.includes(activeTestLang)) {
+      setActiveTestLang(selectedLangs[0] ?? "en");
+    }
+  }, [selectedLangs, activeTestLang]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setPackWords([]);
+    fetch(`/data/vocab/${activeTestLang}.json`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { words?: [string, CEFRLevel, number][] } | null) => {
+        if (cancelled || !data?.words) return;
+        const sampled: WordItem[] = [];
+        for (const lvl of LEVELS_ORDER) {
+          // Her seviyedeki en sık kullanılan gündelik kelimeleri (rank'a göre sıralı) al
+          const ofLvl = data.words
+            .filter(([, c]) => c === lvl)
+            .sort((a, b) => a[2] - b[2])
+            .slice(0, 25);
+          for (const [w, c, rank] of ofLvl) {
+            sampled.push({
+              id: `${activeTestLang}_onb_${rank}`,
+              languageCode: activeTestLang,
+              word: w,
+              translationTr: `${w} (${c} #${rank})`,
+              translationEn: `${w} (${c} #${rank})`,
+              ipa: `/${w.toLowerCase()}/`,
+              partOfSpeech: "noun",
+              cefr: c,
+              exampleSentence: w,
+              exampleTranslationTr: w,
+              synonyms: [],
+              antonyms: [],
+              nuances: "",
+              usageContext: c,
+              collocations: [],
+              wordFamily: {},
+              categories: [c],
+              visualEmoji: "📘",
+              difficultyWeight: 2,
+            });
+          }
+        }
+        setPackWords(sampled);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTestLang]);
+
+  const [levelIdx, setLevelIdx] = useState(0); // 0: A1 -> 5: C2
+  const [levelStepCount, setLevelStepCount] = useState(0);
+  const [askedIds, setAskedIds] = useState<string[]>([]);
   const [knownIds, setKnownIds] = useState<string[]>([]);
+  const [highestKnownLevelIdx, setHighestKnownLevelIdx] = useState(0);
   const [unsureIds, setUnsureIds] = useState<string[]>([]);
   const [unknownIds, setUnknownIds] = useState<string[]>([]);
+
+  const currentTestLevel = LEVELS_ORDER[levelIdx];
+  const currentWord = useMemo(() => {
+    // Yalnızca seçilen tek dilin (activeTestLang) o seviyedeki en sık kullanılan gündelik kelimeleri
+    const packOfLevel = packWords.filter((w) => w.cefr === currentTestLevel);
+    const curatedOfLevel = WORD_BANK.filter(
+      (w) => w.languageCode === activeTestLang && w.cefr === currentTestLevel
+    );
+    // Önce en sık kullanılan gündelik kelimeler (packOfLevel), ardından curatedOfLevel
+    const pool = [...packOfLevel, ...curatedOfLevel];
+    const available = pool.filter((w) => !askedIds.includes(w.id));
+    if (available.length > 0) return available[0];
+    const sameLangFallback = [
+      ...packWords,
+      ...WORD_BANK.filter((w) => w.languageCode === activeTestLang),
+    ].filter((w) => !askedIds.includes(w.id));
+    return sameLangFallback[0] ?? WORD_BANK.find((w) => w.languageCode === activeTestLang) ?? WORD_BANK[0];
+  }, [activeTestLang, askedIds, currentTestLevel, packWords]);
 
   const toggleLanguage = (code: string) => {
     setSelectedLangs((prev) => {
@@ -57,35 +129,52 @@ export default function OnboardingPage() {
   };
 
   const handleWordChoice = (choice: "known" | "unsure" | "unknown" | "skip") => {
-    const current = testWords[testIndex];
-    if (current) {
-      if (choice === "known") setKnownIds((p) => [...p, current.id]);
-      else if (choice === "unsure") setUnsureIds((p) => [...p, current.id]);
-      else if (choice === "unknown") setUnknownIds((p) => [...p, current.id]);
-    }
-    if (testIndex + 1 < testWords.length) {
-      setTestIndex((i) => i + 1);
-    } else {
+    if (choice === "skip") {
       setStep(5);
+      return;
+    }
+
+    if (currentWord) {
+      setAskedIds((p) => [...p, currentWord.id]);
+      if (choice === "known") {
+        setKnownIds((p) => [...p, currentWord.id]);
+        if (levelIdx > highestKnownLevelIdx) setHighestKnownLevelIdx(levelIdx);
+      } else if (choice === "unsure") {
+        setUnsureIds((p) => [...p, currentWord.id]);
+      } else if (choice === "unknown") {
+        setUnknownIds((p) => [...p, currentWord.id]);
+      }
+    }
+
+    // Önce A1 ve A2'deki genel gündelik kelimelerin çoğunluğunu sor (seviye başına 5 kelime), sonra B1 -> B2 -> C1 -> C2'ye geç
+    const threshold = levelIdx <= 1 ? 5 : 4;
+    const nextCount = levelStepCount + 1;
+    if (nextCount >= threshold && levelIdx < LEVELS_ORDER.length - 1) {
+      setLevelIdx((i) => i + 1);
+      setLevelStepCount(0);
+    } else {
+      setLevelStepCount(nextCount);
     }
   };
 
-  const estimatedCEFR = useMemo(() => {
-    const ratio = testWords.length > 0 ? knownIds.length / testWords.length : 0;
-    if (ratio >= 0.85) return "B2";
-    if (ratio >= 0.6) return "B1";
-    if (ratio >= 0.35) return "A2";
-    return "A1";
-  }, [knownIds.length, testWords.length]);
+  const estimatedCEFR = useMemo<CEFRLevel>(() => {
+    if (knownIds.length === 0) return "A1";
+    return LEVELS_ORDER[highestKnownLevelIdx] ?? "A1";
+  }, [highestKnownLevelIdx, knownIds.length]);
 
   const finishAndGoHome = () => {
+    const orderedLangs = [
+      activeTestLang,
+      ...selectedLangs.filter((c) => c !== activeTestLang),
+    ];
     completeOnboarding({
       goal,
       ageGroup,
-      selectedLanguages: selectedLangs,
+      selectedLanguages: orderedLangs,
       knownWordIds: knownIds,
       unsureWordIds: unsureIds,
       unknownWordIds: unknownIds,
+      estimatedCEFR,
     });
     router.push("/");
   };
@@ -311,7 +400,13 @@ export default function OnboardingPage() {
               <button
                 type="button"
                 onClick={() => {
-                  setTestIndex(0);
+                  setLevelIdx(0);
+                  setLevelStepCount(0);
+                  setAskedIds([]);
+                  setKnownIds([]);
+                  setUnsureIds([]);
+                  setUnknownIds([]);
+                  setHighestKnownLevelIdx(0);
                   setStep(4);
                 }}
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-teal-500 to-blue-600 text-white font-semibold text-sm"
@@ -322,21 +417,58 @@ export default function OnboardingPage() {
           </div>
         )}
 
-        {/* Ekran 4: Adaptif Başlangıç Kelime Tanıma Testi */}
-        {step === 4 && testWords[testIndex] && (
+        {/* Ekran 4: Tek Seçili Dil İçin A1->C2 Gündelik Kelimelerle Yükselen Başlangıç Testi */}
+        {step === 4 && currentWord && (
           <div className="space-y-6 text-center">
-            <div className="text-xs uppercase tracking-wider text-teal-400 font-semibold">
-              Kelime Seviyeni Belirleyelim · Soru {testIndex + 1} / {testWords.length}
+            {selectedLangs.length > 1 && (
+              <div className="flex flex-wrap justify-center gap-2">
+                {selectedLangs.map((code) => {
+                  const info = SUPPORTED_LANGUAGES.find((l) => l.code === code);
+                  const active = activeTestLang === code;
+                  return (
+                    <button
+                      key={code}
+                      type="button"
+                      onClick={() => {
+                        setActiveTestLang(code);
+                        setLevelIdx(0);
+                        setLevelStepCount(0);
+                        setAskedIds([]);
+                        setKnownIds([]);
+                        setUnsureIds([]);
+                        setUnknownIds([]);
+                        setHighestKnownLevelIdx(0);
+                      }}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${
+                        active
+                          ? "bg-indigo-600 text-white border-indigo-600"
+                          : "bg-[var(--bg-muted)] border-[var(--border-color)]"
+                      }`}
+                    >
+                      {code.toUpperCase()} · {user.uiLanguage === "tr" ? info?.nameTr : info?.nameEn}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="flex items-center justify-between text-xs uppercase tracking-wider font-semibold">
+              <span className="text-teal-400">
+                {activeTestLang.toUpperCase()} · Seviye: {currentTestLevel} (A1 → C2)
+              </span>
+              <span className="text-[var(--text-secondary)]">
+                Yanıtlanan: {askedIds.length} · Bilinen: {knownIds.length}
+              </span>
             </div>
             <div className="p-8 rounded-3xl bg-[var(--bg-muted)] border border-[var(--border-color)]">
               <div className="text-xs text-[var(--text-secondary)] mb-2">
-                CEFR {testWords[testIndex].cefr} · {testWords[testIndex].ipa}
+                CEFR {currentWord.cefr} · {currentWord.ipa}
               </div>
               <div className="text-4xl font-extrabold tracking-tight">
-                {testWords[testIndex].word}
+                {currentWord.word}
               </div>
               <p className="text-sm text-[var(--text-secondary)] mt-3">
-                Bu kelimenin anlamını biliyor musun?
+                Bu kelimenin anlamını biliyor musun? (Atla diyene kadar seviye yükselir)
               </p>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -364,9 +496,9 @@ export default function OnboardingPage() {
               <button
                 type="button"
                 onClick={() => handleWordChoice("skip")}
-                className="py-3 px-4 rounded-xl bg-[var(--bg-muted)] border border-[var(--border-color)] text-[var(--text-secondary)] font-medium text-sm"
+                className="py-3 px-4 rounded-xl bg-indigo-600 text-white font-bold text-sm hover:bg-indigo-500"
               >
-                Atla
+                Atla / Bitir
               </button>
             </div>
           </div>

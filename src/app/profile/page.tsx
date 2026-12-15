@@ -32,8 +32,11 @@ export default function ProfilePage() {
     resetAllData,
   } = useWordQuest();
   const t = UI_STRINGS[user.uiLanguage] ?? UI_STRINGS.en;
+  const isTr = user.uiLanguage === "tr";
 
   const [storeMsg, setStoreMsg] = useState<string | null>(null);
+  const [targetCEFRGoal, setTargetCEFRGoal] = useState("B2 (3 Ay)");
+  const [reminderTime, setReminderTime] = useState("20:00");
 
   const verifiedWords = getVerifiedWordCount(user, user.activeLanguageCode);
   const wordCEFR = calculateWordCEFR(verifiedWords);
@@ -71,10 +74,10 @@ export default function ProfilePage() {
               </div>
               <div className="flex flex-wrap gap-2 mt-2 text-xs">
                 <span className="px-2.5 py-0.5 rounded-full bg-teal-500/15 text-teal-400 font-bold">
-                  Kelime Seviyesi: {wordCEFR} ({verifiedWords} doğrulandı)
+                  {isTr ? "Kelime Seviyesi" : "Vocab Level"}: {wordCEFR} ({verifiedWords})
                 </span>
                 <span className="px-2.5 py-0.5 rounded-full bg-purple-500/15 text-purple-400 font-bold">
-                  Genel Dil Seviyesi: {generalCEFR.level} (%{generalCEFR.compositeScore})
+                  {isTr ? "Genel Dil Seviyesi" : "General Level"}: {generalCEFR.level} (%{generalCEFR.compositeScore})
                 </span>
               </div>
             </div>
@@ -110,11 +113,11 @@ export default function ProfilePage() {
         {/* 5 Beceri Çubuğu */}
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 mt-6">
           {[
-            { label: "Okuma", val: activeLanguageProfile.skills.reading },
-            { label: "Dinleme", val: activeLanguageProfile.skills.listening },
-            { label: "Yazma", val: activeLanguageProfile.skills.writing },
-            { label: "Konuşma", val: activeLanguageProfile.skills.speaking },
-            { label: "Dil Bilgisi", val: activeLanguageProfile.skills.grammar },
+            { label: isTr ? "Okuma" : "Reading", val: activeLanguageProfile.skills.reading },
+            { label: isTr ? "Dinleme" : "Listening", val: activeLanguageProfile.skills.listening },
+            { label: isTr ? "Yazma" : "Writing", val: activeLanguageProfile.skills.writing },
+            { label: isTr ? "Konuşma" : "Speaking", val: activeLanguageProfile.skills.speaking },
+            { label: isTr ? "Dil Bilgisi" : "Grammar", val: activeLanguageProfile.skills.grammar },
           ].map((sk) => (
             <div key={sk.label} className="p-3 rounded-2xl bg-[var(--bg-muted)]">
               <div className="flex justify-between text-xs font-semibold mb-1.5">
@@ -287,6 +290,37 @@ export default function ProfilePage() {
               </div>
             );
           })}
+        </div>
+      </section>
+
+      {/* Hedef Belirleme & Akıllı Hatırlatma (Modül 8 & 17) */}
+      <section className="wq-card rounded-3xl p-6 grid sm:grid-cols-2 gap-4">
+        <div className="space-y-2">
+          <h3 className="font-bold text-sm">🎯 Hedef Belirleme (Kilometre Taşları)</h3>
+          <p className="text-xs text-[var(--text-secondary)]">
+            Zaman bazlı dil seviyesi hedefini seç:
+          </p>
+          <select
+            value={targetCEFRGoal}
+            onChange={(e) => setTargetCEFRGoal(e.target.value)}
+            className="w-full px-3 py-2 rounded-xl bg-[var(--bg-muted)] border border-[var(--border-color)] text-xs font-bold"
+          >
+            <option value="B1 (2 Ay)">2 Ayda B1 Seviyesi</option>
+            <option value="B2 (3 Ay)">3 Ayda B2 Seviyesi</option>
+            <option value="C1 (6 Ay)">6 Ayda C1 Akademik Seviye</option>
+          </select>
+        </div>
+        <div className="space-y-2">
+          <h3 className="font-bold text-sm">🔔 Akıllı Hatırlatma Zamanı</h3>
+          <p className="text-xs text-[var(--text-secondary)]">
+            Unutma eğrisine göre günlük bildirim saati:
+          </p>
+          <input
+            type="time"
+            value={reminderTime}
+            onChange={(e) => setReminderTime(e.target.value)}
+            className="w-full px-3 py-2 rounded-xl bg-[var(--bg-muted)] border border-[var(--border-color)] text-xs font-bold"
+          />
         </div>
       </section>
 

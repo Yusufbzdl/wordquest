@@ -48,12 +48,11 @@ export function QuizAndExamsLab({ mode }: { mode: "quiz" | "exams" }) {
 
   const quizPool = useMemo(() => {
     const langWords = allWords.filter((w) => w.languageCode === user.activeLanguageCode);
-    const pool = langWords.length >= 4 ? langWords : allWords;
     if (quizType === "difficult") {
-      const hard = pool.filter((w) => (user.wordProgress[w.id]?.wrongCount ?? 0) > 0);
-      return (hard.length > 0 ? hard : pool).slice(0, 5);
+      const hard = langWords.filter((w) => (user.wordProgress[w.id]?.wrongCount ?? 0) > 0);
+      return (hard.length > 0 ? hard : langWords).slice(0, 5);
     }
-    return pool.slice(0, 5);
+    return langWords.slice(0, 5);
   }, [allWords, quizType, user.activeLanguageCode, user.wordProgress]);
 
   const currentQuizWord = quizPool[quizIndex];

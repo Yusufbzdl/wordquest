@@ -4,6 +4,7 @@ import React, { createContext, useContext, useEffect, useMemo, useState } from "
 import {
   AgeGroup,
   AssignmentItem,
+  CEFRLevel,
   CosmeticItem,
   LearningGoal,
   SkillScores,
@@ -48,6 +49,7 @@ interface WordQuestContextValue {
     knownWordIds: string[];
     unsureWordIds: string[];
     unknownWordIds: string[];
+    estimatedCEFR?: CEFRLevel;
   }) => void;
   buyCosmetic: (item: CosmeticItem) => boolean;
   equipCosmetic: (item: CosmeticItem) => void;
@@ -65,6 +67,7 @@ const WordQuestContext = createContext<WordQuestContextValue | null>(null);
 export function WordQuestProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<UserState>(DEFAULT_USER_STATE);
   const [customWords, setCustomWords] = useState<WordItem[]>([]);
+  const [loadedPacks, setLoadedPacks] = useState<Record<string, WordItem[]>>({});
   const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
@@ -109,7 +112,68 @@ export function WordQuestProvider({ children }: { children: React.ReactNode }) {
     }
   }, [customWords, hydrated]);
 
-  const allWords = useMemo(() => [...WORD_BANK, ...customWords], [customWords]);
+  useEffect(() => {
+    if (!hydrated) return;
+    const code = user.activeLanguageCode;
+    if (loadedPacks[code]) return;
+
+    let cancelled = false;
+    fetch(`/data/vocab/${code}.json`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { words?: [string, CEFRLevel, number][] } | null) => {
+        if (cancelled || !data?.words) return;
+        const existingSet = new Set(
+          WORD_BANK.filter((w) => w.languageCode === code).map((w) =>
+            w.word.toLowerCase()
+          )
+        );
+        const mapped: WordItem[] = [];
+        for (const [word, cefr, rank] of data.words) {
+          if (existingSet.has(word.toLowerCase())) continue;
+          mapped.push({
+            id: `${code}_freq_${rank}`,
+            languageCode: code,
+            word,
+            translationTr: `${word} (${cefr} #${rank})`,
+            translationEn: `${word} (${cefr} #${rank})`,
+            ipa: `/${word.toLowerCase()}/`,
+            partOfSpeech: "noun",
+            cefr,
+            exampleSentence: `${word} — #${rank}`,
+            exampleTranslationTr: `${word} (${cefr})`,
+            synonyms: [],
+            antonyms: [],
+            nuances: `Frequency rank #${rank}`,
+            usageContext: cefr,
+            collocations: [],
+            wordFamily: {},
+            categories: [cefr],
+            visualEmoji: "📘",
+            difficultyWeight: cefr === "C2" ? 5 : cefr === "C1" ? 4 : cefr === "B2" ? 3 : 2,
+          });
+        }
+        setLoadedPacks((prev) => ({ ...prev, [code]: mapped }));
+      })
+      .catch(() => {
+        // Offline / fallback to WORD_BANK
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [hydrated, user.activeLanguageCode, loadedPacks]);
+
+  const allWords = useMemo(() => {
+    const order: Record<CEFRLevel, number> = { A1: 1, A2: 2, B1: 3, B2: 4, C1: 5, C2: 6 };
+    const activePack = loadedPacks[user.activeLanguageCode] ?? [];
+    const combined = [...WORD_BANK, ...customWords, ...activePack];
+    // Düşükten yükseğe (A1->C2) ve frekans sırasına göre sırala
+    return combined.sort((a, b) => {
+      const diff = order[a.cefr] - order[b.cefr];
+      if (diff !== 0) return diff;
+      return a.difficultyWeight - b.difficultyWeight;
+    });
+  }, [customWords, loadedPacks, user.activeLanguageCode]);
 
   const activeLanguageProfile = useMemo(() => {
     return (
@@ -244,10 +308,20 @@ export function WordQuestProvider({ children }: { children: React.ReactNode }) {
     knownWordIds,
     unsureWordIds,
     unknownWordIds,
+    estimatedCEFR = "A1",
   }) => {
     const mode = getPedagogicalMode(ageGroup);
     const parental = ageGroup === "6-9" || ageGroup === "10-13";
-    const dailyGoal = getRecommendedDailyGoal(ageGroup, "A2");
+    const dailyGoal = getRecommendedDailyGoal(ageGroup, estimatedCEFR);
+    const skillByLevel: Record<CEFRLevel, number> = {
+      A1: 20,
+      A2: 35,
+      B1: 50,
+      B2: 65,
+      C1: 78,
+      C2: 90,
+    };
+    const baseSkill = skillByLevel[estimatedCEFR];
 
     setUser((prev) => {
       const nextProgress = { ...prev.wordProgress };
@@ -293,11 +367,11 @@ export function WordQuestProvider({ children }: { children: React.ReactNode }) {
           role: idx === 0 ? "primary" : idx === 1 ? "secondary" : "future",
           xp: 100,
           skills: {
-            reading: 30,
-            listening: 28,
-            writing: 25,
-            speaking: 22,
-            grammar: 30,
+            reading: baseSkill,
+            listening: Math.max(15, baseSkill - 4),
+            writing: Math.max(15, baseSkill - 6),
+            speaking: Math.max(15, baseSkill - 8),
+            grammar: baseSkill,
           },
           dailyGoalWords: dailyGoal,
           todayLearnedWords: 0,

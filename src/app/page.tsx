@@ -61,22 +61,23 @@ export default function HomePage() {
     SUPPORTED_LANGUAGES.find((l) => l.code === user.activeLanguageCode) ??
     SUPPORTED_LANGUAGES[0];
 
+  const verifiedWords = getVerifiedWordCount(user, user.activeLanguageCode);
+  const wordCEFR = calculateWordCEFR(verifiedWords);
+  const generalCEFR = calculateGeneralCEFR(
+    verifiedWords,
+    activeLanguageProfile.skills
+  );
+
   const smartPlan = useMemo(
     () =>
       buildDailySmartPlan(
         allWords,
         user.wordProgress,
         user.activeLanguageCode,
-        nowMs
+        nowMs,
+        generalCEFR.level
       ),
-    [allWords, user.wordProgress, user.activeLanguageCode, nowMs]
-  );
-
-  const verifiedWords = getVerifiedWordCount(user, user.activeLanguageCode);
-  const wordCEFR = calculateWordCEFR(verifiedWords);
-  const generalCEFR = calculateGeneralCEFR(
-    verifiedWords,
-    activeLanguageProfile.skills
+    [allWords, user.wordProgress, user.activeLanguageCode, nowMs, generalCEFR.level]
   );
 
   const wordOfDay = useMemo(() => {

@@ -57,9 +57,9 @@ export default function AdminPanelPage() {
           </div>
         </div>
         <div className="p-4 rounded-2xl bg-[var(--bg-card)] border border-[var(--border-color)]">
-          <div className="text-xs text-[var(--text-secondary)]">Kelime Havuzu</div>
+          <div className="text-xs text-[var(--text-secondary)]">Kelime Havuzu (Aktif + Paketler)</div>
           <div className="text-2xl font-extrabold text-blue-400 mt-1">
-            {allWords.length}
+            {allWords.length.toLocaleString()} (~500.000 / 10 Dil)
           </div>
         </div>
         <div className="p-4 rounded-2xl bg-[var(--bg-card)] border border-[var(--border-color)]">

@@ -17,7 +17,7 @@ import { useWordQuest } from "@/context/WordQuestContext";
 import { GAMES_CATALOG } from "@/data/wordquestData";
 import { speakText } from "@/lib/speech";
 import { getWordMeaningInNative, UI_STRINGS } from "@/lib/i18n";
-import { WordItem } from "@/types/wordquest";
+import { CEFRLevel, WordItem } from "@/types/wordquest";
 
 const AI_CHAIN_VOCAB = [
   "APPLE", "ANT", "ART", "AIR", "ANIMAL",
@@ -162,13 +162,17 @@ export default function GamesPage() {
   const { user, allWords, recordWordAttempt, addXPAndCoins } = useWordQuest();
   const t = UI_STRINGS[user.uiLanguage] ?? UI_STRINGS.en;
   const [activeGame, setActiveGame] = useState<string>("word-search");
+  const [selectedLevel, setSelectedLevel] = useState<CEFRLevel | "ALL">("ALL");
   const [score, setScore] = useState(0);
   const [roundSeed, setRoundSeed] = useState(1);
 
   const langWords = useMemo(() => {
-    const filtered = allWords.filter((w) => w.languageCode === user.activeLanguageCode);
-    return filtered.length >= 4 ? filtered : allWords;
-  }, [allWords, user.activeLanguageCode]);
+    // Yalnızca üstte seçilen aktif dilin kelimeleri
+    const byLang = allWords.filter((w) => w.languageCode === user.activeLanguageCode);
+    if (selectedLevel === "ALL") return byLang;
+    const byLevel = byLang.filter((w) => w.cefr === selectedLevel);
+    return byLevel.length > 0 ? byLevel : byLang;
+  }, [allWords, selectedLevel, user.activeLanguageCode]);
 
   const [wordIdx, setWordIdx] = useState(0);
   const currentWord = langWords[wordIdx % langWords.length];
@@ -436,7 +440,34 @@ export default function GamesPage() {
             {t.gamesCenterDesc}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1 bg-[var(--bg-card)] border border-[var(--border-color)] rounded-xl p-1">
+            {(["ALL", "A1", "A2", "B1", "B2", "C1", "C2"] as const).map((lvl) => (
+              <button
+                key={lvl}
+                type="button"
+                onClick={() => {
+                  setSelectedLevel(lvl);
+                  setWordIdx(0);
+                  setRoundSeed((r) => r + 1);
+                  setGuessedLetters([]);
+                  setHintUsed(false);
+                  setPickedTileIds([]);
+                  setFoundSearchWords([]);
+                  setMatchedIds([]);
+                  setFlippedUids([]);
+                  setGameFeedback(null);
+                }}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all ${
+                  selectedLevel === lvl
+                    ? "bg-indigo-600 text-white"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                {lvl === "ALL" ? (user.uiLanguage === "tr" ? "Tümü" : "All") : lvl}
+              </button>
+            ))}
+          </div>
           <div className="px-3.5 py-2 rounded-xl bg-purple-500/15 border border-purple-500/30 text-xs font-bold text-purple-400">
             {t.sessionScore}: {score} XP
           </div>
