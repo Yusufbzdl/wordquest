@@ -293,6 +293,67 @@ export default function ProfilePage() {
         </div>
       </section>
 
+      {/* 7 Başarım Kategorisi (Bölüm 16) */}
+      <section className="wq-card rounded-3xl p-6 space-y-3">
+        <h2 className="font-bold text-base">
+          {isTr ? "Başarım Koleksiyonu (7 Kategori)" : "Achievement Collection (7 Categories)"}
+        </h2>
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5 text-xs">
+          {[
+            { cat: isTr ? "Kelime" : "Vocab", badge: "İlk 100", unlocked: true },
+            { cat: isTr ? "Seri" : "Streak", badge: "Ateş – 7 Gün", unlocked: true },
+            { cat: isTr ? "Oyun" : "Game", badge: "Şampiyon", unlocked: false },
+            { cat: isTr ? "Seviye" : "Level", badge: "Poliglot", unlocked: user.languages.length >= 2 },
+            { cat: isTr ? "Sınav" : "Exam", badge: "Hızlı", unlocked: false },
+            { cat: isTr ? "Sosyal" : "Social", badge: "Takım", unlocked: true },
+            { cat: isTr ? "Gizli" : "Secret", badge: "Gece Kuşu", unlocked: false },
+          ].map((b) => (
+            <div
+              key={b.cat}
+              className={`p-3 rounded-2xl border text-center ${
+                b.unlocked
+                  ? "bg-amber-500/15 border-amber-400/40 text-amber-400"
+                  : "bg-[var(--bg-muted)] border-[var(--border-color)] opacity-60"
+              }`}
+            >
+              <div className="font-bold">{b.cat}</div>
+              <div className="text-[11px] mt-1">{b.badge}</div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* 10 Ana Ekran Widget Tasarımı (Bölüm 14) */}
+      <section className="wq-card rounded-3xl p-6 space-y-3">
+        <h2 className="font-bold text-base">
+          {isTr
+            ? "Ana Ekran Widget Sistemi (iOS & Android — 10 Tasarım)"
+            : "Home Screen Widgets (iOS & Android — 10 Designs)"}
+        </h2>
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-xs">
+          {[
+            { title: "1. Günün Kelimesi", val: "Opportunity" },
+            { title: "2. Günlük Hedef", val: `${activeLanguageProfile.todayLearnedWords}/${activeLanguageProfile.dailyGoalWords}` },
+            { title: "3. Seri Sayacı", val: `🔥 ${user.streakDays} Gün` },
+            { title: "4. Öğrenilecekler", val: "15 Tekrar" },
+            { title: "5. Rastgele Kart", val: "Resilient" },
+            { title: "6. Hızlı Quiz", val: "⚡ Başlat" },
+            { title: "7. Sınava Kalan", val: "YDS · 42 Gün" },
+            { title: "8. Haftalık Özet", val: "+144 Kelime" },
+            { title: "9. Hatırlatıcı", val: `🔔 ${reminderTime}` },
+            { title: "10. Gizle/Aç Kart", val: "Dokun & Gör" },
+          ].map((w) => (
+            <div
+              key={w.title}
+              className="p-3 rounded-2xl bg-gradient-to-br from-[#0f1a36] to-[#1e1b4b] text-white border border-indigo-500/30"
+            >
+              <div className="text-[10px] text-teal-300 font-bold">{w.title}</div>
+              <div className="font-extrabold text-sm mt-1">{w.val}</div>
+            </div>
+          ))}
+        </div>
+      </section>
+
       {/* Hedef Belirleme & Akıllı Hatırlatma (Modül 8 & 17) */}
       <section className="wq-card rounded-3xl p-6 grid sm:grid-cols-2 gap-4">
         <div className="space-y-2">

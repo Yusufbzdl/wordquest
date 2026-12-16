@@ -45,6 +45,7 @@ export function QuizAndExamsLab({ mode }: { mode: "quiz" | "exams" }) {
   const [activeExamId, setActiveExamId] = useState<string | null>(null);
   const [examAnswers, setExamAnswers] = useState<Record<string, number>>({});
   const [examSubmitted, setExamSubmitted] = useState(false);
+  const [archiveYear, setArchiveYear] = useState("2024");
 
   const quizPool = useMemo(() => {
     const langWords = allWords.filter((w) => w.languageCode === user.activeLanguageCode);
@@ -415,6 +416,58 @@ export function QuizAndExamsLab({ mode }: { mode: "quiz" | "exams" }) {
           </div>
         ))}
       </div>
+
+      {/* Eski Sınavlar Arşivi & Telif Uyumu (Bölüm 7) */}
+      <section className="wq-card rounded-3xl p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="font-bold text-base">
+              Eski Sınavlar Arşivi (Telif & Lisans Uyumlu)
+            </h3>
+            <p className="text-xs text-[var(--text-secondary)]">
+              Yıl ve döneme göre soru kitapçığı, cevap anahtarı, detaylı çözümler ve konu analizi.
+            </p>
+          </div>
+          <select
+            value={archiveYear}
+            onChange={(e) => setArchiveYear(e.target.value)}
+            className="px-3 py-1.5 rounded-xl bg-[var(--bg-muted)] border border-[var(--border-color)] text-xs font-bold"
+          >
+            <option value="2025">2025</option>
+            <option value="2024">2024</option>
+            <option value="2023">2023</option>
+            <option value="2022">2022</option>
+          </select>
+        </div>
+        <div className="grid sm:grid-cols-3 gap-3 text-xs">
+          {[
+            { name: `YDS İlkbahar ${archiveYear}`, accuracy: "%71", topic: "Paragraf & Kelime" },
+            { name: `YÖKDİL Sonbahar ${archiveYear}`, accuracy: "%76", topic: "Fen / Sosyal Bilimler" },
+            { name: `TOEFL iBT Deneme ${archiveYear}`, accuracy: "92/120", topic: "Reading & Listening" },
+          ].map((ar) => (
+            <div
+              key={ar.name}
+              className="p-3.5 rounded-2xl bg-[var(--bg-muted)] border border-[var(--border-color)] flex items-center justify-between"
+            >
+              <div>
+                <div className="font-bold">{ar.name}</div>
+                <div className="text-[11px] text-[var(--text-secondary)]">{ar.topic}</div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveExamId("yds");
+                  setExamAnswers({});
+                  setExamSubmitted(false);
+                }}
+                className="px-2.5 py-1 rounded-lg bg-indigo-500/20 text-indigo-400 font-bold"
+              >
+                {ar.accuracy} · Aç
+              </button>
+            </div>
+          ))}
+        </div>
+      </section>
     </div>
   );
 }

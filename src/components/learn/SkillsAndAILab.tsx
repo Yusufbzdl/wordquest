@@ -195,6 +195,7 @@ export function SpeakingLab() {
     fluency: number;
     note: string;
   } | null>(null);
+  const [historyScores, setHistoryScores] = useState<number[]>([74, 79, 82, 85]);
 
   const sample = useMemo(
     () =>
@@ -218,6 +219,7 @@ export function SpeakingLab() {
         fluency: 84,
         note: `Anlaşılabilirlik yüksek (%88). "${sample.word}" vurgusu ve hece akışı doğal bulundu.`,
       });
+      setHistoryScores((prev) => [...prev.slice(-4), 88]);
       addXPAndCoins(25, 10);
       updateSkill("speaking", 5);
     }, 1100);
@@ -289,6 +291,22 @@ export function SpeakingLab() {
           <p className="text-[var(--text-secondary)]">{analysis.note}</p>
         </div>
       )}
+
+      {/* Telaffuz Gelişim Grafiği (Bölüm 18) */}
+      <div className="p-4 rounded-2xl bg-[var(--bg-muted)] space-y-2">
+        <div className="text-xs font-bold">Telaffuz Gelişim Grafiği (Son Oturumlar)</div>
+        <div className="flex items-end gap-2 h-20">
+          {historyScores.map((sc, i) => (
+            <div key={i} className="flex-1 flex flex-col items-center gap-1">
+              <div
+                className="w-full rounded-t-lg bg-gradient-to-t from-indigo-600 to-teal-400"
+                style={{ height: `${Math.round(sc * 0.65)}px` }}
+              />
+              <span className="text-[10px] font-bold">%{sc}</span>
+            </div>
+          ))}
+        </div>
+      </div>
     </div>
   );
 }
@@ -518,6 +536,41 @@ export function NotebookAndGrammarLab() {
           {importStatus && (
             <span className="text-xs text-emerald-400 font-semibold">{importStatus}</span>
           )}
+        </div>
+      </div>
+
+      {/* Kelime Karşılaştırma & Çoklu Dil Karşılaştırması (Modül 9 & 19) */}
+      <div className="grid lg:grid-cols-2 gap-6">
+        <div className="wq-card rounded-3xl p-6 space-y-3">
+          <h3 className="font-bold text-base">
+            9. Kelime Karşılaştırma (Sık Karıştırılanlar)
+          </h3>
+          {[
+            { pair: "Accept vs Except", diff: "Accept: Kabul etmek · Except: Hariç tutmak" },
+            { pair: "Affect vs Effect", diff: "Affect: Etkilemek (fiil) · Effect: Etki (isim)" },
+            { pair: "Advice vs Advise", diff: "Advice: Tavsiye (isim) · Advise: Tavsiye vermek (fiil)" },
+          ].map((c) => (
+            <div key={c.pair} className="p-3 rounded-xl bg-[var(--bg-muted)] text-xs">
+              <strong className="text-teal-400">{c.pair}</strong>
+              <div className="text-[var(--text-secondary)] mt-0.5">{c.diff}</div>
+            </div>
+          ))}
+        </div>
+
+        <div className="wq-card rounded-3xl p-6 space-y-3">
+          <h3 className="font-bold text-base">
+            19. Çoklu Dil Karşılaştırması (Tek Ekranda)
+          </h3>
+          <div className="p-3 rounded-xl bg-[var(--bg-muted)] text-xs space-y-1.5">
+            <div className="font-bold text-indigo-400">Kavram: Fırsat / Opportunity</div>
+            <div>🇬🇧 EN: <strong>Opportunity</strong> · 🇩🇪 DE: <strong>Gelegenheit</strong></div>
+            <div>🇫🇷 FR: <strong>Opportunité</strong> · 🇪🇸 ES: <strong>Oportunidad</strong></div>
+          </div>
+          <div className="p-3 rounded-xl bg-[var(--bg-muted)] text-xs space-y-1.5">
+            <div className="font-bold text-indigo-400">Kavram: Seyahat / Travel</div>
+            <div>🇬🇧 EN: <strong>Journey</strong> · 🇩🇪 DE: <strong>Reise</strong></div>
+            <div>🇫🇷 FR: <strong>Voyage</strong> · 🇮🇹 IT: <strong>Viaggio</strong></div>
+          </div>
         </div>
       </div>
     </div>

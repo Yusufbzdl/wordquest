@@ -32,6 +32,8 @@ export default function CompetePage() {
   const [metric, setMetric] = useState<RankMetric>("xp");
   const [scope, setScope] = useState<"world" | "country" | "friends">("world");
   const [chatMsg, setChatMsg] = useState("");
+  const [blockedUsers, setBlockedUsers] = useState<string[]>([]);
+  const [reportNotice, setReportNotice] = useState<string | null>(null);
   const [chatLog, setChatLog] = useState([
     {
       id: "c1",
@@ -242,7 +244,7 @@ export default function CompetePage() {
                 <span className="text-xl">{entry.avatar}</span>
                 <div>
                   <div className="font-bold">
-                    {entry.username} {entry.isCurrentUser && "(Sen)"}
+                    {entry.username} {entry.isCurrentUser && "★"}
                   </div>
                   <div className="text-[11px] text-[var(--text-secondary)]">
                     {t.leagueNames[LEAGUES.indexOf(entry.league)] ?? entry.league} · {entry.country}
@@ -271,8 +273,15 @@ export default function CompetePage() {
             </span>
           )}
         </div>
+        {reportNotice && (
+          <div className="p-2.5 rounded-xl bg-amber-500/15 border border-amber-400/30 text-xs text-amber-300">
+            {reportNotice}
+          </div>
+        )}
         <div className="space-y-2.5 max-h-60 overflow-y-auto">
-          {chatLog.map((c) => (
+          {chatLog
+            .filter((c) => !blockedUsers.includes(c.sender))
+            .map((c) => (
             <div key={c.id} className="p-3 rounded-2xl bg-[var(--bg-muted)] text-xs space-y-1.5">
               <div className="flex items-center justify-between">
                 <strong className="text-teal-400">{c.sender}</strong>
@@ -290,6 +299,19 @@ export default function CompetePage() {
                   >
                     👍 {c.likes}
                   </button>
+                  {c.sender !== user.displayName && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBlockedUsers((b) => [...b, c.sender]);
+                        setReportNotice(`${c.sender} blocked & reported.`);
+                      }}
+                      className="px-2 py-0.5 rounded-lg bg-rose-500/15 text-rose-400 hover:bg-rose-500/25"
+                      title="Block & Report"
+                    >
+                      🚫
+                    </button>
+                  )}
                 </div>
               </div>
               <div>{c.text}</div>
