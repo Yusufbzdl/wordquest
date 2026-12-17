@@ -49,7 +49,7 @@ class _PlacementTestScreenState extends State<PlacementTestScreen> {
         if (_levelIdx > _highestKnownIdx) _highestKnownIdx = _levelIdx;
       }
       _stepInLevel++;
-      final threshold = _levelIdx <= 1 ? 5 : 4;
+      final threshold = _levelIdx <= 1 ? 12 : 10;
       if (_stepInLevel >= threshold && _levelIdx < CEFRLevel.values.length - 1) {
         _levelIdx++;
         _stepInLevel = 0;
@@ -102,12 +102,15 @@ class _PlacementTestScreenState extends State<PlacementTestScreen> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Chip(label: Text('${_currentLevel.code} (A1 → C2)')),
-                Text(
-                  isTr
-                      ? 'Yanıt: ${_askedIds.length} · Bilinen: $_knownCount'
-                      : 'Answered: ${_askedIds.length} · Known: $_knownCount',
-                ),
+                Chip(label: Text('${_currentLevel.code} (${_stepInLevel + 1}/${_levelIdx <= 1 ? 12 : 10})')),
+                if (_levelIdx < CEFRLevel.values.length - 1)
+                  TextButton(
+                    onPressed: () => setState(() {
+                      _levelIdx++;
+                      _stepInLevel = 0;
+                    }),
+                    child: Text(isTr ? 'Sonraki Seviye →' : 'Next Level →'),
+                  ),
               ],
             ),
             const SizedBox(height: 24),

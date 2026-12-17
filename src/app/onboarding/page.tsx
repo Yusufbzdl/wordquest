@@ -56,11 +56,11 @@ export default function OnboardingPage() {
         if (cancelled || !data?.words) return;
         const sampled: WordItem[] = [];
         for (const lvl of LEVELS_ORDER) {
-          // Her seviyedeki en sık kullanılan gündelik kelimeleri (rank'a göre sıralı) al
+          // Her seviyedeki günlük konuşmada ve halk arasında en sık kullanılan popüler kelimelerden 100'er adet al
           const ofLvl = data.words
-            .filter(([, c]) => c === lvl)
+            .filter(([w, c]) => c === lvl && !w.includes("'") && w.length >= 2)
             .sort((a, b) => a[2] - b[2])
-            .slice(0, 25);
+            .slice(0, 100);
           for (const [w, c, rank] of ofLvl) {
             sampled.push({
               id: `${activeTestLang}_onb_${rank}`,
@@ -146,8 +146,8 @@ export default function OnboardingPage() {
       }
     }
 
-    // Önce A1 ve A2'deki genel gündelik kelimelerin çoğunluğunu sor (seviye başına 5 kelime), sonra B1 -> B2 -> C1 -> C2'ye geç
-    const threshold = levelIdx <= 1 ? 5 : 4;
+    // Önce A1 ve A2'deki popüler gündelik kelimelerin çoğunluğunu sor (seviye başına 12 kelime, B1-C2 için 10 kelime)
+    const threshold = levelIdx <= 1 ? 12 : 10;
     const nextCount = levelStepCount + 1;
     if (nextCount >= threshold && levelIdx < LEVELS_ORDER.length - 1) {
       setLevelIdx((i) => i + 1);
@@ -454,11 +454,25 @@ export default function OnboardingPage() {
 
             <div className="flex items-center justify-between text-xs uppercase tracking-wider font-semibold">
               <span className="text-teal-400">
-                {activeTestLang.toUpperCase()} · Seviye: {currentTestLevel} (A1 → C2)
+                {activeTestLang.toUpperCase()} · Seviye: {currentTestLevel} ({levelStepCount + 1}/{levelIdx <= 1 ? 12 : 10})
               </span>
-              <span className="text-[var(--text-secondary)]">
-                Yanıtlanan: {askedIds.length} · Bilinen: {knownIds.length}
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="text-[var(--text-secondary)]">
+                  Yanıt: {askedIds.length} · Bilinen: {knownIds.length}
+                </span>
+                {levelIdx < LEVELS_ORDER.length - 1 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLevelIdx((i) => i + 1);
+                      setLevelStepCount(0);
+                    }}
+                    className="px-2 py-0.5 rounded-lg bg-[var(--bg-muted)] border border-[var(--border-color)] text-[10px] hover:border-teal-400"
+                  >
+                    Sonraki Seviye →
+                  </button>
+                )}
+              </div>
             </div>
             <div className="p-8 rounded-3xl bg-[var(--bg-muted)] border border-[var(--border-color)]">
               <div className="text-xs text-[var(--text-secondary)] mb-2">
