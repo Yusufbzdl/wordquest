@@ -20,6 +20,11 @@ import {
   getRecommendedDailyGoal,
   updateWordSRS,
 } from "@/lib/algorithms";
+import {
+  getCachedTranslation,
+  hasRealTranslation,
+  isValidFrequencyToken,
+} from "@/lib/translate";
 
 const STORAGE_KEY = "wordquest_state_v1";
 const CUSTOM_WORDS_KEY = "wordquest_custom_words_v1";
@@ -71,21 +76,23 @@ export function WordQuestProvider({ children }: { children: React.ReactNode }) {
   const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as UserState;
-        setUser(parsed);
+    queueMicrotask(() => {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw) as UserState;
+          setUser(parsed);
+        }
+        const rawCustom = localStorage.getItem(CUSTOM_WORDS_KEY);
+        if (rawCustom) {
+          setCustomWords(JSON.parse(rawCustom) as WordItem[]);
+        }
+      } catch {
+        // Fallback to default
+      } finally {
+        setHydrated(true);
       }
-      const rawCustom = localStorage.getItem(CUSTOM_WORDS_KEY);
-      if (rawCustom) {
-        setCustomWords(JSON.parse(rawCustom) as WordItem[]);
-      }
-    } catch {
-      // Fallback to default
-    } finally {
-      setHydrated(true);
-    }
+    });
   }, []);
 
   useEffect(() => {
@@ -129,18 +136,21 @@ export function WordQuestProvider({ children }: { children: React.ReactNode }) {
         );
         const mapped: WordItem[] = [];
         for (const [word, cefr, rank] of data.words) {
+          if (!isValidFrequencyToken(word)) continue;
           if (existingSet.has(word.toLowerCase())) continue;
+          const cachedTr = getCachedTranslation(code, "tr", word) ?? "";
+          const cachedEn = getCachedTranslation(code, "en", word) ?? "";
           mapped.push({
             id: `${code}_freq_${rank}`,
             languageCode: code,
             word,
-            translationTr: `${word} (${cefr} #${rank})`,
-            translationEn: `${word} (${cefr} #${rank})`,
+            translationTr: cachedTr,
+            translationEn: cachedEn,
             ipa: `/${word.toLowerCase()}/`,
             partOfSpeech: "noun",
             cefr,
-            exampleSentence: `${word} — #${rank}`,
-            exampleTranslationTr: `${word} (${cefr})`,
+            exampleSentence: "",
+            exampleTranslationTr: "",
             synonyms: [],
             antonyms: [],
             nuances: `Frequency rank #${rank}`,
@@ -167,8 +177,11 @@ export function WordQuestProvider({ children }: { children: React.ReactNode }) {
     const order: Record<CEFRLevel, number> = { A1: 1, A2: 2, B1: 3, B2: 4, C1: 5, C2: 6 };
     const activePack = loadedPacks[user.activeLanguageCode] ?? [];
     const combined = [...WORD_BANK, ...customWords, ...activePack];
-    // Düşükten yükseğe (A1->C2) ve frekans sırasına göre sırala
+    // Önce GERÇEK çevirisi olan küratörlü/önbellekli kelimeleri göster; sonra frekans sırasına göre sırala
     return combined.sort((a, b) => {
+      const aReal = hasRealTranslation(a) ? 0 : 1;
+      const bReal = hasRealTranslation(b) ? 0 : 1;
+      if (aReal !== bReal) return aReal - bReal;
       const diff = order[a.cefr] - order[b.cefr];
       if (diff !== 0) return diff;
       return a.difficultyWeight - b.difficultyWeight;

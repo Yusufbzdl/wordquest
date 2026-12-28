@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
+import { hasRealTranslation } from "@/lib/translate";
 import {
   CheckCircle2,
   Clock,
@@ -46,8 +47,12 @@ const AI_CHAIN_VOCAB = [
 ];
 
 function sanitizeTarget(w: WordItem): string {
-  const base = w.word.split(" ")[0].replace(/[^a-zA-Z]/g, "").toUpperCase();
-  return base.length >= 3 ? base : "QUEST";
+  const base = w.word
+    .split(" ")[0]
+    .trim()
+    .replace(/[^\p{L}\p{N}]/gu, "")
+    .slice(0, 9);
+  return base.length >= 2 ? base : "QUEST";
 }
 
 function seededShuffle<T>(arr: T[], seed: number): T[] {
@@ -123,7 +128,12 @@ function buildWordSearchGrid(words: string[], seed: number) {
     }
   });
 
-  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  const targetLetters = [...new Set(words.join("").replace(/\s/g, "").split(""))];
+  const alphabet = targetLetters.length > 0
+    ? targetLetters.every((ch) => /^[A-Z]$/i.test(ch))
+      ? "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+      : targetLetters.join("")
+    : "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
   let s = seed + 31;
   for (let r = 0; r < size; r++) {
     for (let c = 0; c < size; c++) {
@@ -167,15 +177,20 @@ export default function GamesPage() {
   const [roundSeed, setRoundSeed] = useState(1);
 
   const langWords = useMemo(() => {
-    // Yalnızca üstte seçilen aktif dilin kelimeleri
-    const byLang = allWords.filter((w) => w.languageCode === user.activeLanguageCode);
+    // Yalnızca üstte seçilen aktif dilin gerçek çevirisi olan kelimeleri
+    const byLangAll = allWords.filter((w) => w.languageCode === user.activeLanguageCode);
+    const translated = byLangAll.filter((w) => hasRealTranslation(w));
+    const byLang = translated.length > 0 ? translated : byLangAll;
     if (selectedLevel === "ALL") return byLang;
     const byLevel = byLang.filter((w) => w.cefr === selectedLevel);
     return byLevel.length > 0 ? byLevel : byLang;
   }, [allWords, selectedLevel, user.activeLanguageCode]);
 
   const [wordIdx, setWordIdx] = useState(0);
-  const currentWord = langWords[wordIdx % langWords.length];
+  const currentWord =
+    langWords.length > 0
+      ? langWords[wordIdx % langWords.length]
+      : allWords[wordIdx % Math.max(1, allWords.length)];
   const cleanTarget = sanitizeTarget(currentWord);
 
   // 1. Kelime Avı State (Başlangıç -> Bitiş çizgisi veya sürükleme)
@@ -245,6 +260,38 @@ export default function GamesPage() {
   const [chainTimer, setChainTimer] = useState(12);
   const [chainOver, setChainOver] = useState<string | null>(null);
 
+  // 11. Kelime Bağlantıları
+  const synonymOptions = useMemo(() => {
+    const correct =
+      currentWord.synonyms?.find((value) => value.trim().length > 2) ??
+      getWordMeaningInNative(currentWord, user.uiLanguage);
+    const candidates = [
+      ...langWords.flatMap((word) => word.synonyms ?? []),
+      ...langWords.map((word) => getWordMeaningInNative(word, user.uiLanguage)),
+    ].filter((value, index, values) =>
+      value.trim().length > 1 &&
+      value !== correct &&
+      values.indexOf(value) === index
+    );
+    return seededShuffle([correct, ...candidates.slice(0, 3)], wordIdx + roundSeed);
+  }, [currentWord, langWords, roundSeed, user.uiLanguage, wordIdx]);
+  const synonymAnswer =
+    currentWord.synonyms?.find((value) => value.trim().length > 2) ??
+    getWordMeaningInNative(currentWord, user.uiLanguage);
+
+  // 12. Cümle Kur
+  const sentenceTokens = useMemo(() => {
+    const normalized = (currentWord.exampleSentence || currentWord.word)
+      .replace(/[.!?]+$/g, "")
+      .trim();
+    const tokens = normalized.split(/\s+/).filter(Boolean);
+    return seededShuffle(
+      tokens.map((word, index) => ({ id: `${roundSeed}_${index}`, word })),
+      wordIdx + roundSeed + 7
+    );
+  }, [currentWord, roundSeed, wordIdx]);
+  const [pickedSentenceIds, setPickedSentenceIds] = useState<string[]>([]);
+
   // Lobi State
   const [roomCode, setRoomCode] = useState("EN4821");
   const [lobbyMode, setLobbyMode] = useState("1v1 Düello");
@@ -256,31 +303,28 @@ export default function GamesPage() {
     text: string;
   } | null>(null);
 
-  const advanceRound = useCallback(
-    (msg: string, xp = 20) => {
-      setGameFeedback({ type: "ok", text: msg });
-      setScore((s) => s + xp);
-      addXPAndCoins(xp, Math.max(5, Math.round(xp / 2)));
-      recordWordAttempt(currentWord, true, 1900, `Oyun: ${activeGame}`);
-      setTimeout(() => {
-        setWordIdx((i) => (i + 1) % langWords.length);
-        setRoundSeed((r) => r + 1);
-        setGuessedLetters([]);
-        setHintUsed(false);
-        setPickedTileIds([]);
-        setTimeLeft(15);
-        setGameFeedback(null);
-      }, 850);
-    },
-    [activeGame, addXPAndCoins, currentWord, langWords.length, recordWordAttempt]
-  );
+  const advanceRound = (msg: string, xp = 20) => {
+    setGameFeedback({ type: "ok", text: msg });
+    setScore((s) => s + xp);
+    addXPAndCoins(xp, Math.max(5, Math.round(xp / 2)));
+    recordWordAttempt(currentWord, true, 1900, `Oyun: ${activeGame}`);
+    setTimeout(() => {
+      setWordIdx((i) => (i + 1) % langWords.length);
+      setRoundSeed((r) => r + 1);
+      setGuessedLetters([]);
+      setHintUsed(false);
+      setPickedTileIds([]);
+      setTimeLeft(15);
+      setGameFeedback(null);
+    }, 850);
+  };
 
   // Physical Keyboard for Hangman
   useEffect(() => {
     if (activeGame !== "hangman" || hangmanWon || hangmanLost) return;
     const onKey = (e: KeyboardEvent) => {
       const ch = e.key.toUpperCase();
-      if (/^[A-Z]$/.test(ch) && !guessedLetters.includes(ch)) {
+      if (/^\p{L}$/u.test(ch) && !guessedLetters.includes(ch)) {
         setGuessedLetters((p) => [...p, ch]);
       }
     };
@@ -341,7 +385,7 @@ export default function GamesPage() {
     setWsStartCell(null);
     setWsPreviewCells([]);
 
-    if (!line || line.length < 3) {
+    if (!line || line.length < 2) {
       setGameFeedback({
         type: "err",
         text: "Yatay, dikey veya çapraz düz bir çizgi seçin (başlangıç + bitiş hücresi).",
@@ -457,6 +501,10 @@ export default function GamesPage() {
                   setMatchedIds([]);
                   setFlippedUids([]);
                   setGameFeedback(null);
+                  setPickedSentenceIds([]);
+                  setChainHistory([{ word: sanitizeTarget(langWords[0] ?? currentWord), by: "ai" }]);
+                  setChainTimer(12);
+                  setChainOver(null);
                 }}
                 className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all ${
                   selectedLevel === lvl
@@ -480,7 +528,7 @@ export default function GamesPage() {
       </div>
 
       {/* 10 Oyun Seçici */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-2.5">
         {GAMES_CATALOG.map((g) => (
           <button
             key={g.id}
@@ -497,6 +545,11 @@ export default function GamesPage() {
               setWsPreviewCells([]);
               setChainTimer(12);
               setChainOver(null);
+              setPickedSentenceIds([]);
+              setMatchedIds([]);
+              setFlippedUids([]);
+              setChainHistory([{ word: sanitizeTarget(langWords[0] ?? currentWord), by: "ai" }]);
+              setChainInput("");
             }}
             className={`p-3.5 rounded-2xl border text-left transition-all ${
               activeGame === g.id
@@ -574,31 +627,78 @@ export default function GamesPage() {
               <div className="space-y-2">
                 {wsPlaced.map((p) => {
                   const done = foundSearchWords.includes(p.word);
+                  const matched = langWords.find(
+                    (w) => sanitizeTarget(w) === p.word
+                  );
+                  const meaning = matched
+                    ? getWordMeaningInNative(matched, user.uiLanguage)
+                    : "";
                   return (
                     <div
                       key={p.word}
-                      className={`p-3 rounded-xl border text-xs font-bold flex items-center justify-between ${
+                      className={`p-3 rounded-xl border text-xs flex items-center justify-between gap-2 ${
                         done
-                          ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-500 line-through"
+                          ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-500"
                           : "bg-[var(--bg-muted)] border-[var(--border-color)]"
                       }`}
                     >
-                      <span>{p.word}</span>
-                      {done && <CheckCircle2 className="w-4 h-4" />}
+                      <div className={done ? "line-through" : ""}>
+                        <div className="font-extrabold tracking-wide">
+                          {matched?.visualEmoji ? `${matched.visualEmoji} ` : ""}
+                          {p.word}
+                        </div>
+                        {meaning && (
+                          <div className="text-[11px] font-medium text-[var(--text-secondary)] mt-0.5">
+                            {meaning}
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {matched && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              speakText(matched.word, matched.languageCode, 0.9)
+                            }
+                            className="p-1.5 rounded-lg bg-indigo-500/15 text-indigo-400 hover:bg-indigo-500/25"
+                            title="Telaffuzu dinle"
+                          >
+                            <Volume2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        {done && <CheckCircle2 className="w-4 h-4" />}
+                      </div>
                     </div>
                   );
                 })}
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setWsStartCell(null);
-                  setWsPreviewCells([]);
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--bg-muted)] text-xs font-semibold"
-              >
-                <RotateCcw className="w-3.5 h-3.5" /> Seçimi İptal Et
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nextTarget = wsPlaced.find(
+                      (p) => !foundSearchWords.includes(p.word)
+                    );
+                    if (nextTarget && nextTarget.cells[0]) {
+                      setWsStartCell(nextTarget.cells[0]);
+                      setWsPreviewCells([nextTarget.cells[0]]);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/15 text-amber-500 border border-amber-500/30 text-xs font-semibold hover:bg-amber-500/25"
+                >
+                  <Lightbulb className="w-3.5 h-3.5" /> İlk Harfi Göster
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setWsStartCell(null);
+                    setWsPreviewCells([]);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--bg-muted)] text-xs font-semibold"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" /> Seçimi İptal Et
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -649,7 +749,7 @@ export default function GamesPage() {
                 </button>
               </div>
               <div className="flex flex-wrap gap-1.5 justify-center">
-                {"ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").map((letter) => {
+                {[...new Set([...cleanTarget.toUpperCase().split(""), ...("ABCDEFGHIJKLMNOPQRSTUVWXYZ".split(""))])].map((letter) => {
                   const used = guessedLetters.includes(letter);
                   return (
                     <button
@@ -842,11 +942,18 @@ export default function GamesPage() {
                       <Volume2 className="w-4 h-4" /> Kelimeyi Dinle
                     </button>
                   ) : activeGame === "fill-blank" ? (
-                    <div className="text-base font-bold">
-                      {currentWord.exampleSentence.replace(
-                        new RegExp(currentWord.word, "i"),
-                        "______"
-                      )}
+                    <div className="space-y-2">
+                      <div className="text-base font-bold">
+                        {currentWord.exampleSentence.replace(
+                          new RegExp(currentWord.word, "i"),
+                          "______"
+                        )}
+                      </div>
+                      <div className="text-xs font-medium text-[var(--text-secondary)]">
+                        💡 {user.uiLanguage === "tr" && currentWord.exampleTranslationTr
+                          ? currentWord.exampleTranslationTr
+                          : getWordMeaningInNative(currentWord, user.uiLanguage)}
+                      </div>
                     </div>
                   ) : (
                     <div className="text-2xl font-black">
@@ -1038,19 +1145,28 @@ export default function GamesPage() {
               <span>Zincir Uzunluğu: {chainHistory.length}</span>
             </div>
             <div className="flex flex-wrap gap-2">
-              {chainHistory.map((item, i) => (
-                <span
-                  key={i}
-                  className={`px-3 py-1 rounded-full text-xs font-bold ${
-                    item.by === "user"
-                      ? "bg-teal-500/20 text-teal-400 border border-teal-500/30"
-                      : "bg-purple-500/20 text-purple-400 border border-purple-500/30"
-                  }`}
-                >
-                  {item.by === "ai" ? "🤖 " : "🧑 "}
-                  {item.word}
-                </span>
-              ))}
+              {chainHistory.map((item, i) => {
+                const matched = allWords.find(
+                  (w) => w.word.toLowerCase() === item.word.toLowerCase()
+                );
+                const meaning = matched
+                  ? getWordMeaningInNative(matched, user.uiLanguage)
+                  : "";
+                return (
+                  <span
+                    key={i}
+                    className={`px-3 py-1 rounded-full text-xs font-bold ${
+                      item.by === "user"
+                        ? "bg-teal-500/20 text-teal-400 border border-teal-500/30"
+                        : "bg-purple-500/20 text-purple-400 border border-purple-500/30"
+                    }`}
+                  >
+                    {item.by === "ai" ? "🤖 " : "🧑 "}
+                    {item.word}
+                    {meaning ? ` (${meaning})` : ""}
+                  </span>
+                );
+              })}
             </div>
 
             {chainOver ? (
@@ -1094,12 +1210,21 @@ export default function GamesPage() {
                     }
 
                     const aiReqChar = val.slice(-1);
-                    const aiReply = AI_CHAIN_VOCAB.find(
-                      (w) =>
-                        w.startsWith(aiReqChar) &&
-                        w !== val &&
-                        !chainHistory.some((h) => h.word === w)
-                    );
+                    const languageReplyPool = langWords
+                      .map((word) => sanitizeTarget(word))
+                      .filter((word) => word !== val);
+                    const aiReply =
+                      languageReplyPool.find(
+                        (w) =>
+                          w.toUpperCase().startsWith(aiReqChar) &&
+                          !chainHistory.some((h) => h.word.toUpperCase() === w.toUpperCase())
+                      ) ??
+                      AI_CHAIN_VOCAB.find(
+                        (w) =>
+                          w.startsWith(aiReqChar) &&
+                          w !== val &&
+                          !chainHistory.some((h) => h.word === w)
+                      );
 
                     if (!aiReply) {
                       setChainHistory((p) => [...p, { word: val, by: "user" }]);
@@ -1141,6 +1266,115 @@ export default function GamesPage() {
                 </form>
               </>
             )}
+          </div>
+        )}
+
+        {activeGame === "synonym-match" && (
+          <div className="space-y-4">
+            <div className="p-6 rounded-2xl bg-[var(--bg-muted)] text-center">
+              <div className="text-xs text-[var(--text-secondary)] mb-2">
+                Bu kelimenin eş anlamlısını veya en yakın anlamını seç
+              </div>
+              <div className="text-2xl font-black">
+                {currentWord.visualEmoji} {currentWord.word}
+              </div>
+            </div>
+            <div className="grid sm:grid-cols-2 gap-2.5">
+              {synonymOptions.map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  onClick={() => {
+                    if (option === synonymAnswer) {
+                      advanceRound("Doğru eş anlamlı! (+20 XP)", 20);
+                    } else {
+                      setGameFeedback({ type: "err", text: "Bu seçenek doğru anlamı vermiyor." });
+                    }
+                  }}
+                  className="p-3.5 rounded-2xl bg-[var(--bg-muted)] border border-[var(--border-color)] hover:border-indigo-400 text-sm font-bold"
+                >
+                  {option}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {activeGame === "sentence-builder" && (
+          <div className="space-y-4">
+            <div className="p-4 rounded-2xl bg-[var(--bg-muted)]">
+              <div className="text-xs text-[var(--text-secondary)] mb-3">
+                Anlamlı cümleyi oluşturmak için kelimelere sırayla dokun
+              </div>
+              <div className="min-h-12 flex flex-wrap items-center gap-2">
+                {pickedSentenceIds.map((id) => {
+                  const token = sentenceTokens.find((item) => item.id === id);
+                  return token ? (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() =>
+                        setPickedSentenceIds((picked) => picked.filter((pickedId) => pickedId !== id))
+                      }
+                      className="px-3 py-2 rounded-xl bg-purple-600 text-white text-sm font-bold"
+                    >
+                      {token.word}
+                    </button>
+                  ) : null;
+                })}
+              </div>
+            </div>
+            <div className="flex flex-wrap justify-center gap-2">
+              {sentenceTokens.map((token) => {
+                const picked = pickedSentenceIds.includes(token.id);
+                return (
+                  <button
+                    key={token.id}
+                    type="button"
+                    disabled={picked}
+                    onClick={() =>
+                      setPickedSentenceIds((picked) => [...picked, token.id])
+                    }
+                    className={`px-3 py-2 rounded-xl border text-sm font-bold ${
+                      picked
+                        ? "opacity-25 border-[var(--border-color)]"
+                        : "bg-[var(--bg-muted)] border-indigo-400/40 hover:border-indigo-400"
+                    }`}
+                  >
+                    {token.word}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="flex justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => setPickedSentenceIds([])}
+                className="px-4 py-2 rounded-xl bg-[var(--bg-muted)] text-xs font-semibold"
+              >
+                Temizle
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const built = pickedSentenceIds
+                    .map((id) => sentenceTokens.find((token) => token.id === id)?.word)
+                    .filter(Boolean)
+                    .join(" ");
+                  const target = (currentWord.exampleSentence || currentWord.word)
+                    .replace(/[.!?]+$/g, "")
+                    .trim();
+                  if (built.toLocaleLowerCase() === target.toLocaleLowerCase()) {
+                    advanceRound("Cümle doğru sıralandı! (+25 XP)", 25);
+                  } else {
+                    setGameFeedback({ type: "err", text: "Kelime sırası henüz doğru değil." });
+                  }
+                }}
+                className="px-5 py-2 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 text-white text-xs font-bold"
+              >
+                Doğrula
+              </button>
+            </div>
           </div>
         )}
 

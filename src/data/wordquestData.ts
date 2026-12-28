@@ -1700,6 +1700,20 @@ export const GAMES_CATALOG = [
     icon: "⚔️",
     tag: "Küresel",
   },
+  {
+    id: "synonym-match",
+    name: "11. Eş Anlamlısı Bul",
+    desc: "Kelimenin doğru eş anlamlısını kısa seçeneklerden seç.",
+    icon: "🔤",
+    tag: "Kelime Hazinesi",
+  },
+  {
+    id: "sentence-builder",
+    name: "12. Cümle Kur",
+    desc: "Karışık kelimeleri örnek cümle anlamına uygun sırala.",
+    icon: "📝",
+    tag: "Dil Bilgisi",
+  },
 ];
 
 export const ECOSYSTEM_20_MODULES = [

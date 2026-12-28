@@ -345,7 +345,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ),
                   Text(
                     _widgetReveal
-                        ? w.meaningFor(widget.state.appLanguage)
+                        ? widget.state.getWordMeaning(w)
                         : '••••••',
                     style: const TextStyle(color: Colors.white70, fontSize: 13),
                   ),

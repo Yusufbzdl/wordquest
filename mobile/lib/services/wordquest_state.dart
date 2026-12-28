@@ -21,6 +21,25 @@ class WordQuestState extends ChangeNotifier {
   final Map<String, String> mnemonics = {};
   final List<String> minedSentences = [];
   final Map<String, List<WordSense>> _liveSensesCache = {};
+  final Map<String, String> _translationCache = {};
+  final Set<String> _translatingKeys = {};
+
+  static const Set<String> _junkTokens = {
+    'don', 'didn', 'doesn', 'isn', 'wasn', 'aren', 'weren',
+    'haven', 'hasn', 'hadn', 'won', 'wouldn', 'couldn', 'shouldn',
+    'll', 've', 're', 'uh', 'um', 'hmm', 'ah', 'eh', 'oh',
+    'mr', 'mrs', 'ms', 'dr', 'st',
+  };
+
+  bool _isValidToken(String raw) {
+    final w = raw.trim();
+    if (w.length < 2) return false;
+    if (w.contains("'") || w.contains('’') || w.endsWith('.')) return false;
+    if (w.contains('--') || w.startsWith('-') || w.endsWith('-')) return false;
+    if (_junkTokens.contains(w.toLowerCase())) return false;
+    if (w.contains('http') || w.contains('.net') || w.contains('.com')) return false;
+    return true;
+  }
 
   final Map<String, WordProgress> wordProgress = {
     'en_1': const WordProgress(
@@ -78,6 +97,7 @@ class WordQuestState extends ChangeNotifier {
       for (final r in rows) {
         final tuple = r as List<dynamic>;
         final word = tuple[0].toString();
+        if (!_isValidToken(word)) continue;
         if (existing.contains(word.toLowerCase())) continue;
         final cefrStr = tuple[1].toString();
         final rank = tuple[2] as int;
@@ -85,13 +105,13 @@ class WordQuestState extends ChangeNotifier {
           id: '${code}_freq_$rank',
           languageCode: code,
           word: word,
-          translationTr: '$word ($cefrStr #$rank)',
-          translationEn: '$word ($cefrStr #$rank)',
+          translationTr: '',
+          translationEn: '',
           ipa: '/${word.toLowerCase()}/',
           partOfSpeech: 'noun',
           cefr: _parseCEFR(cefrStr),
-          exampleSentence: '$word — #$rank',
-          exampleTranslationTr: '$word ($cefrStr)',
+          exampleSentence: '',
+          exampleTranslationTr: '',
           emoji: '📘',
         ));
       }
@@ -120,6 +140,49 @@ class WordQuestState extends ChangeNotifier {
     notifyListeners();
   }
 
+  String _transKey(WordItem w) =>
+      '${w.languageCode}|$appLanguage|${w.word.toLowerCase()}';
+
+  String? getCachedTranslation(WordItem word) =>
+      _translationCache[_transKey(word)];
+
+  String getWordMeaning(WordItem word) {
+    final cached = _translationCache[_transKey(word)];
+    if (cached != null && cached.isNotEmpty) return cached;
+    final curated = word.meaningFor(appLanguage);
+    if (curated.isNotEmpty) return curated;
+    return appLanguage == 'tr' ? 'Çeviri getiriliyor...' : 'Translating...';
+  }
+
+  Future<String?> fetchWordTranslation(WordItem word) async {
+    if (word.languageCode == appLanguage) return null;
+    final key = _transKey(word);
+    if (_translationCache.containsKey(key)) return _translationCache[key];
+    if (_translatingKeys.contains(key)) return null;
+    _translatingKeys.add(key);
+    try {
+      final url =
+          'https://api.mymemory.translated.net/get?q=${Uri.encodeComponent(word.word)}&langpair=${Uri.encodeComponent(word.languageCode)}|${Uri.encodeComponent(appLanguage)}';
+      final body = await fetchJsonString(url);
+      if (body == null || body.isEmpty) return null;
+      final decoded = jsonDecode(body) as Map<String, dynamic>;
+      if (decoded['quotaFinished'] == true) return null;
+      final text = (decoded['responseData']?['translatedText'] ?? '')
+          .toString()
+          .trim();
+      if (text.isEmpty || text.toLowerCase() == word.word.toLowerCase()) {
+        return null;
+      }
+      _translationCache[key] = text;
+      notifyListeners();
+      return text;
+    } catch (_) {
+      return null;
+    } finally {
+      _translatingKeys.remove(key);
+    }
+  }
+
   List<WordItem> get activeWords {
     final curated = mobileWordBank
         .where((w) => w.languageCode == activeTargetLanguage)
@@ -130,8 +193,21 @@ class WordQuestState extends ChangeNotifier {
       return List<WordItem>.from(mobileWordBank)
         ..sort((a, b) => a.cefr.index.compareTo(b.cefr.index));
     }
-    combined.sort((a, b) => a.cefr.index.compareTo(b.cefr.index));
+    // Önce GERÇEK çevirisi olan küratörlü/önbellekli kelimeleri göster; sonra frekans sırasına göre sırala
+    combined.sort((a, b) {
+      final aHas = (a.hasRealTranslation || _translationCache.containsKey(_transKey(a))) ? 0 : 1;
+      final bHas = (b.hasRealTranslation || _translationCache.containsKey(_transKey(b))) ? 0 : 1;
+      if (aHas != bHas) return aHas - bHas;
+      return a.cefr.index.compareTo(b.cefr.index);
+    });
     return combined;
+  }
+
+  List<WordItem> get translatedWords {
+    final real = activeWords
+        .where((w) => w.hasRealTranslation || _translationCache.containsKey(_transKey(w)))
+        .toList();
+    return real.isNotEmpty ? real : List<WordItem>.from(mobileWordBank);
   }
 
   CEFRLevel get currentLevel {

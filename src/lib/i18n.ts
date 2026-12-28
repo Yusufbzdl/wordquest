@@ -1,4 +1,5 @@
 import { UILanguage, WordItem } from "@/types/wordquest";
+import { getCachedTranslation, isPlaceholderTranslation } from "@/lib/translate";
 
 export interface NativeLanguageOption {
   code: UILanguage;
@@ -207,7 +208,7 @@ const EN_STRINGS: UIStrings = {
   solveQuiz: "Take Quiz",
   solveQuizSub: "6 quiz modes",
   playGames: "Play Games",
-  playGamesSub: "10 learning games",
+  playGamesSub: "12 learning games",
   examCenter: "Exam Center",
   examCenterSub: "YDS, TOEFL, IELTS",
   upcomingReviews: "Upcoming Reviews",
@@ -257,7 +258,7 @@ const EN_STRINGS: UIStrings = {
 
   gamesCenterTitle: "Game Center — Learn While Playing",
   gamesCenterDesc:
-    "10 educational language games · Every correct answer updates your SRS knowledge graph.",
+    "12 educational language games · Every correct answer updates your SRS knowledge graph.",
   sessionScore: "Session Score",
   hintLabel: "Hint",
   multiplayerTitle: "Multiplayer Lobby — Word Battle",
@@ -353,7 +354,7 @@ const TR_STRINGS: UIStrings = {
   solveQuiz: "Quiz Çöz",
   solveQuizSub: "6 quiz modu",
   playGames: "Oyun Oyna",
-  playGamesSub: "10 eğitsel oyun",
+  playGamesSub: "12 eğitsel oyun",
   examCenter: "Sınav Merkezi",
   examCenterSub: "YDS, TOEFL, ALES",
   upcomingReviews: "Yaklaşan Tekrarlar",
@@ -403,7 +404,7 @@ const TR_STRINGS: UIStrings = {
 
   gamesCenterTitle: "Oyun Merkezi — Dil Öğrenerek Eğlen",
   gamesCenterDesc:
-    "10 farklı eğitsel dil oyunu · Her doğru yanıt SRS kelime grafiğine kaydedilir.",
+    "12 farklı eğitsel dil oyunu · Her doğru yanıt SRS kelime grafiğine kaydedilir.",
   sessionScore: "Oturum Skoru",
   hintLabel: "İpucu",
   multiplayerTitle: "Çok Oyunculu Lobi — Kelime Savaşı",
@@ -498,7 +499,7 @@ const DE_STRINGS: UIStrings = {
   solveQuiz: "Quiz lösen",
   solveQuizSub: "6 Quiz-Modi",
   playGames: "Spielen",
-  playGamesSub: "10 Lernspiele",
+  playGamesSub: "12 Lernspiele",
   examCenter: "Prüfungszentrum",
   examCenterSub: "Goethe, TOEFL, YDS",
   upcomingReviews: "Wiederholungen",
@@ -970,8 +971,30 @@ export function getWordMeaningInNative(
   word: WordItem,
   nativeLang: UILanguage
 ): string {
-  if (nativeLang === "tr") return word.translationTr;
-  return word.translationEn || word.translationTr;
+  // 1. Önce kullanıcının ana dili için önbelleğe alınmış canlı çeviriye bak
+  if (word.languageCode !== nativeLang) {
+    const cached = getCachedTranslation(word.languageCode, nativeLang, word.word);
+    if (cached && !isPlaceholderTranslation(word.word, cached)) return cached;
+  }
+
+  // 2. Küratörlü alanlardan gerçek çeviriyi seç (sahte "word (A1 #1)" şablonunu asla döndürme)
+  if (nativeLang === "tr") {
+    if (!isPlaceholderTranslation(word.word, word.translationTr)) {
+      return word.translationTr;
+    }
+    if (!isPlaceholderTranslation(word.word, word.translationEn)) {
+      return word.translationEn;
+    }
+    return word.meanings?.[0]?.meaning ?? "Çeviri getiriliyor...";
+  }
+
+  if (!isPlaceholderTranslation(word.word, word.translationEn)) {
+    return word.translationEn;
+  }
+  if (!isPlaceholderTranslation(word.word, word.translationTr)) {
+    return word.translationTr;
+  }
+  return word.meanings?.[0]?.meaning ?? "Translating...";
 }
 
 const ISLAND_EN: Record<

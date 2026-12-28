@@ -68,14 +68,9 @@ function LearnPageInner() {
   const rawTab = searchParams.get("tab") as LearnTab | null;
   const resolvedInitial =
     rawTab && tabs.some((tb) => tb.id === rawTab) ? rawTab : "cards";
-  const [activeTab, setActiveTab] = useState<LearnTab>(resolvedInitial);
-
-  useEffect(() => {
-    const q = searchParams.get("tab") as LearnTab | null;
-    if (q && TABS.some((tb) => tb.id === q)) {
-      setActiveTab(q);
-    }
-  }, [searchParams]);
+  const [selectedTab, setSelectedTab] = useState<LearnTab | null>(null);
+  const activeTab = selectedTab ?? resolvedInitial;
+  const setActiveTab = (tab: LearnTab) => setSelectedTab(tab);
 
   return (
     <div className="space-y-6">

@@ -251,6 +251,10 @@ export function SpeakingLab() {
   const [historyScores, setHistoryScores] = useState<number[]>([74, 79, 82, 85]);
   const [shadowingPhase, setShadowingPhase] = useState<string | null>(null);
 
+  const sample =
+    allWords.find((w) => w.languageCode === user.activeLanguageCode) ??
+    allWords[0];
+
   const startShadowing = () => {
     if (shadowingPhase) return;
     speakText(sample.exampleSentence, sample.languageCode, 1.0);
@@ -264,13 +268,6 @@ export function SpeakingLab() {
       setTimeout(() => setShadowingPhase(null), 2500);
     }, 3300);
   };
-
-  const sample = useMemo(
-    () =>
-      allWords.find((w) => w.languageCode === user.activeLanguageCode) ??
-      allWords[0],
-    [allWords, user.activeLanguageCode]
-  );
 
   const activeLang =
     SUPPORTED_LANGUAGES.find((l) => l.code === user.activeLanguageCode) ??

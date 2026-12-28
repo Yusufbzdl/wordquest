@@ -54,7 +54,8 @@ export default function HomePage() {
   const [nowMs, setNowMs] = useState(0);
 
   useEffect(() => {
-    setNowMs(Date.now());
+    const id = requestAnimationFrame(() => setNowMs(Date.now()));
+    return () => cancelAnimationFrame(id);
   }, []);
 
   const activeLang =

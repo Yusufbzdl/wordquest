@@ -76,6 +76,7 @@ class _GamesScreenState extends State<GamesScreen> {
 
   // Builder
   final List<int> _pickedIndices = [];
+  final List<int> _pickedSentenceIndices = [];
 
   // Memory Flip
   final List<int> _flippedIndices = [];
@@ -94,7 +95,7 @@ class _GamesScreenState extends State<GamesScreen> {
   }
 
   List<WordItem> get _filteredWords {
-    final base = widget.state.levelMatchedWords;
+    final base = widget.state.translatedWords;
     if (_selectedLevel == null) return base;
     final byLevel = base.where((w) => w.cefr == _selectedLevel).toList();
     if (byLevel.isNotEmpty) return byLevel;
@@ -109,15 +110,21 @@ class _GamesScreenState extends State<GamesScreen> {
     final isTr = widget.state.appLanguage == 'tr';
     final words = _filteredWords;
     final current = words[_wordIdx % words.length];
-    final target = current.word
-        .split(' ')
-        .first
-        .replaceAll(RegExp(r'[^a-zA-Z]'), '')
-        .toUpperCase();
+    final rawFirst = current.word.split(' ').first.trim();
+    final lettersOnly =
+        rawFirst.replaceAll(RegExp(r'[^\p{L}]', unicode: true), '');
+    final target =
+        (lettersOnly.isNotEmpty ? lettersOnly : rawFirst).toUpperCase();
 
     final wrongCount = _guessed.where((l) => !target.contains(l)).length;
-    final won = target.split('').every((l) => _guessed.contains(l));
+    final won = target.isNotEmpty &&
+        target.split('').every((l) => _guessed.contains(l));
     final lost = wrongCount >= 6;
+
+    final keyboardLetters = <String>{
+      ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split(''),
+      ...target.split('').where((c) => c.trim().isNotEmpty),
+    }.toList();
 
     final scrambled = _seededShuffle(target.split(''), _wordIdx + _roundSeed);
 
@@ -125,10 +132,16 @@ class _GamesScreenState extends State<GamesScreen> {
     final memoryDeck = _seededShuffle([
       ...matchWords.map((w) => {'id': w.id, 'label': w.word}),
       ...matchWords.map(
-          (w) => {'id': w.id, 'label': w.meaningFor(widget.state.appLanguage)}),
+          (w) => {'id': w.id, 'label': widget.state.getWordMeaning(w)}),
     ], _roundSeed);
 
     final reflexOptions = _seededShuffle(words.take(4).toList(), _wordIdx + _roundSeed);
+    final meaningOptions = _seededShuffle(words.take(4).toList(), _wordIdx + _roundSeed + 3);
+    final sentence = current.exampleSentence.replaceAll(RegExp(r'[.!?]+$'), '').trim();
+    final sentenceTokens = _seededShuffle(
+      sentence.split(RegExp(r'\s+')).where((word) => word.isNotEmpty).toList(),
+      _wordIdx + _roundSeed + 7,
+    );
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 36),
@@ -165,6 +178,7 @@ class _GamesScreenState extends State<GamesScreen> {
                         _roundSeed++;
                         _guessed.clear();
                         _pickedIndices.clear();
+                        _pickedSentenceIndices.clear();
                         _matchedPairIds.clear();
                         _flippedIndices.clear();
                         _hintUsed = false;
@@ -181,6 +195,7 @@ class _GamesScreenState extends State<GamesScreen> {
                           _roundSeed++;
                           _guessed.clear();
                           _pickedIndices.clear();
+                          _pickedSentenceIndices.clear();
                           _matchedPairIds.clear();
                           _flippedIndices.clear();
                           _hintUsed = false;
@@ -204,6 +219,8 @@ class _GamesScreenState extends State<GamesScreen> {
                     ('builder', isTr ? '🧩 Oluştur' : '🧩 Builder'),
                     ('reflex', isTr ? '⚡ Hızlı Çeviri' : '⚡ Speed'),
                     ('chain', isTr ? '⛓️ Zincir' : '⛓️ Chain'),
+                    ('meaning', isTr ? '🔤 Anlam Seç' : '🔤 Meaning'),
+                    ('sentence', isTr ? '📝 Cümle Kur' : '📝 Sentence'),
                   ].map((item) {
                     return ChoiceChip(
                       showCheckmark: false,
@@ -212,6 +229,9 @@ class _GamesScreenState extends State<GamesScreen> {
                       onSelected: (_) => setState(() {
                         _mode = item.$1;
                         _gameMsg = null;
+                        _pickedSentenceIndices.clear();
+                        _matchedPairIds.clear();
+                        _flippedIndices.clear();
                       }),
                     );
                   }).toList(),
@@ -238,7 +258,7 @@ class _GamesScreenState extends State<GamesScreen> {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    '${current.cefr.code} · ${current.meaningFor(widget.state.appLanguage)} · ${6 - wrongCount} ❤️',
+                    '${current.cefr.code} · ${widget.state.getWordMeaning(current)} · ${6 - wrongCount} ❤️',
                     style: const TextStyle(fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(height: 10),
@@ -275,7 +295,7 @@ class _GamesScreenState extends State<GamesScreen> {
                     spacing: 5,
                     runSpacing: 5,
                     alignment: WrapAlignment.center,
-                    children: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map((l) {
+                    children: keyboardLetters.map((l) {
                       final used = _guessed.contains(l);
                       return SizedBox(
                         width: 32,
@@ -301,6 +321,7 @@ class _GamesScreenState extends State<GamesScreen> {
                     const SizedBox(height: 12),
                     FilledButton(
                       onPressed: () {
+                        widget.state.recordWordAttempt(current, won);
                         if (won) widget.state.addReward(25, 10);
                         setState(() {
                           _guessed.clear();
@@ -413,7 +434,7 @@ class _GamesScreenState extends State<GamesScreen> {
               child: Column(
                 children: [
                   Text(
-                    current.meaningFor(widget.state.appLanguage),
+                    widget.state.getWordMeaning(current),
                     style: const TextStyle(fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(height: 12),
@@ -460,6 +481,7 @@ class _GamesScreenState extends State<GamesScreen> {
                           final built =
                               _pickedIndices.map((i) => scrambled[i]).join();
                           if (built == target) {
+                            widget.state.recordWordAttempt(current, true);
                             widget.state.addReward(30, 10);
                             setState(() {
                               _pickedIndices.clear();
@@ -469,6 +491,134 @@ class _GamesScreenState extends State<GamesScreen> {
                             });
                           } else {
                             setState(() => _gameMsg = 'Try again!');
+                          }
+                        },
+                        child: Text(isTr ? 'Doğrula' : 'Check'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+        // 6. Meaning Match
+        if (_mode == 'meaning')
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    '${current.emoji} ${current.word}',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900),
+                  ),
+                  const SizedBox(height: 14),
+                  ...meaningOptions.map(
+                    (opt) => Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: OutlinedButton(
+                        onPressed: () {
+                          final correct = opt.id == current.id;
+                          widget.state.recordWordAttempt(current, correct);
+                          setState(() {
+                            if (correct) {
+                              widget.state.addReward(20, 8);
+                              _wordIdx = (_wordIdx + 1) % words.length;
+                              _roundSeed++;
+                              _gameMsg = '+20 XP!';
+                            } else {
+                              _gameMsg = isTr
+                                  ? 'Yanlış seçenek, tekrar dene!'
+                                  : 'Wrong option, try again!';
+                            }
+                          });
+                        },
+                        child: Text(widget.state.getWordMeaning(opt)),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+        // 7. Sentence Builder
+        if (_mode == 'sentence')
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    isTr
+                        ? 'Anlamlı cümleyi kelimelerle oluştur'
+                        : 'Build the meaningful sentence',
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: _pickedSentenceIndices.map((index) {
+                      return ActionChip(
+                        backgroundColor: const Color(0xFF4F46E5),
+                        label: Text(
+                          sentenceTokens[index],
+                          style: const TextStyle(color: Colors.white),
+                        ),
+                        onPressed: () => setState(
+                          () => _pickedSentenceIndices.remove(index),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: List.generate(sentenceTokens.length, (index) {
+                      final used = _pickedSentenceIndices.contains(index);
+                      return ActionChip(
+                        label: Text(sentenceTokens[index]),
+                        onPressed: used
+                            ? null
+                            : () => setState(
+                                  () => _pickedSentenceIndices.add(index),
+                                ),
+                      );
+                    }),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      OutlinedButton(
+                        onPressed: () =>
+                            setState(() => _pickedSentenceIndices.clear()),
+                        child: Text(isTr ? 'Temizle' : 'Clear'),
+                      ),
+                      const SizedBox(width: 10),
+                      FilledButton(
+                        onPressed: () {
+                          final built = _pickedSentenceIndices
+                              .map((index) => sentenceTokens[index])
+                              .join(' ');
+                          if (built.toLowerCase() == sentence.toLowerCase()) {
+                            widget.state.recordWordAttempt(current, true);
+                            widget.state.addReward(25, 10);
+                            setState(() {
+                              _pickedSentenceIndices.clear();
+                              _wordIdx = (_wordIdx + 1) % words.length;
+                              _roundSeed++;
+                              _gameMsg = '+25 XP!';
+                            });
+                          } else {
+                            setState(() => _gameMsg =
+                                isTr ? 'Kelime sırası doğru değil.' : 'Incorrect word order.');
                           }
                         },
                         child: Text(isTr ? 'Doğrula' : 'Check'),
@@ -500,6 +650,8 @@ class _GamesScreenState extends State<GamesScreen> {
                       padding: const EdgeInsets.only(bottom: 8),
                       child: OutlinedButton(
                         onPressed: () {
+                          widget.state.recordWordAttempt(
+                              current, opt.id == current.id);
                           if (opt.id == current.id) {
                             widget.state.addReward(20, 8);
                             setState(() {
@@ -511,7 +663,7 @@ class _GamesScreenState extends State<GamesScreen> {
                             setState(() => _gameMsg = 'Wrong!');
                           }
                         },
-                        child: Text(opt.meaningFor(widget.state.appLanguage)),
+                        child: Text(widget.state.getWordMeaning(opt)),
                       ),
                     ),
                   ),

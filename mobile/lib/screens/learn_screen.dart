@@ -19,6 +19,7 @@ class _LearnScreenState extends State<LearnScreen> {
   int _quizScore = 0;
   String? _quizFeedback;
   bool _showGrammarTip = false;
+  bool _showCardMeaning = false;
   bool _offlineDownloaded = false;
   bool _clozeMode = false;
   bool _loadingLiveDict = false;
@@ -96,9 +97,18 @@ class _LearnScreenState extends State<LearnScreen> {
   Widget build(BuildContext context) {
     final s = AppStrings.of(widget.state.appLanguage);
     final words = widget.state.levelMatchedWords;
+    final quizPool = widget.state.translatedWords;
     final current = words[_cardIndex % words.length];
-    final quizWord = words[_quizIndex % words.length];
+    final quizWord = quizPool[_quizIndex % quizPool.length];
     final isTr = widget.state.appLanguage == 'tr';
+
+    if (!current.hasRealTranslation &&
+        widget.state.getCachedTranslation(current) == null &&
+        current.languageCode != widget.state.appLanguage) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        widget.state.fetchWordTranslation(current);
+      });
+    }
 
     return DefaultTabController(
       length: 7,
@@ -199,10 +209,11 @@ class _LearnScreenState extends State<LearnScreen> {
                                 spacing: 8,
                                 runSpacing: 8,
                                 children: (() {
-                                  final opts = words.take(4).toList();
-                                  if (!opts.any((w) => w.id == current.id)) {
-                                    opts[0] = current;
-                                  }
+                                  final others = words
+                                      .where((w) => w.id != current.id)
+                                      .take(3)
+                                      .toList();
+                                  final opts = [current, ...others];
                                   opts.sort((a, b) => ((a.id.hashCode + _cardIndex * 17) % 89)
                                       .compareTo((b.id.hashCode + _cardIndex * 17) % 89));
                                   return opts;
@@ -303,15 +314,30 @@ class _LearnScreenState extends State<LearnScreen> {
                               ],
                             ),
                             const SizedBox(height: 10),
-                            Text(
-                              current.meaningFor(widget.state.appLanguage),
-                              style: const TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.bold,
-                                color: Color(0xFF2DD4BF),
+                            if (_showCardMeaning)
+                              Text(
+                                widget.state.getWordMeaning(current),
+                                style: const TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFF2DD4BF),
+                                ),
                               ),
+                            const SizedBox(height: 6),
+                            OutlinedButton.icon(
+                              onPressed: () => setState(
+                                  () => _showCardMeaning = !_showCardMeaning),
+                              icon: Icon(
+                                _showCardMeaning
+                                    ? Icons.visibility_off_outlined
+                                    : Icons.visibility_outlined,
+                                size: 16,
+                              ),
+                              label: Text(_showCardMeaning
+                                  ? (isTr ? 'Anlamı Gizle' : 'Hide Meaning')
+                                  : (isTr ? 'Anlamı Göster' : 'Show Meaning')),
                             ),
-                            const SizedBox(height: 14),
+                            const SizedBox(height: 12),
                             SizedBox(
                               width: double.infinity,
                               child: Container(
@@ -326,12 +352,17 @@ class _LearnScreenState extends State<LearnScreen> {
                                     Text('"${current.exampleSentence}"',
                                         style: const TextStyle(
                                             fontWeight: FontWeight.w600)),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      current.exampleTranslationTr,
-                                      style:
-                                          Theme.of(context).textTheme.bodySmall,
-                                    ),
+                                    if (_showCardMeaning &&
+                                        current
+                                            .exampleTranslationTr.isNotEmpty) ...[
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        current.exampleTranslationTr,
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .bodySmall,
+                                      ),
+                                    ],
                                   ],
                                 ),
                               ),
@@ -479,6 +510,7 @@ class _LearnScreenState extends State<LearnScreen> {
                               widget.state.recordWordAttempt(current, true);
                               setState(() {
                                 _cardIndex = (_cardIndex + 1) % words.length;
+                                _showCardMeaning = false;
                                 _feedback = '+15 XP';
                               });
                             },
@@ -492,6 +524,7 @@ class _LearnScreenState extends State<LearnScreen> {
                               widget.state.recordWordAttempt(current, false);
                               setState(() {
                                 _cardIndex = (_cardIndex + 1) % words.length;
+                                _showCardMeaning = false;
                                 _feedback = 'SRS';
                               });
                             },
@@ -509,6 +542,7 @@ class _LearnScreenState extends State<LearnScreen> {
                               widget.state.recordWordAttempt(current, false);
                               setState(() {
                                 _cardIndex = (_cardIndex + 1) % words.length;
+                                _showCardMeaning = false;
                                 _feedback = 'SRS';
                               });
                             },
@@ -564,7 +598,11 @@ class _LearnScreenState extends State<LearnScreen> {
                           style: Theme.of(context).textTheme.bodySmall),
                       const SizedBox(height: 18),
                       ...(() {
-                        final opts = words.take(4).toList();
+                        final others = quizPool
+                            .where((w) => w.id != quizWord.id)
+                            .take(3)
+                            .toList();
+                        final opts = [quizWord, ...others];
                         opts.sort((a, b) =>
                             ((a.id.hashCode + _quizIndex * 31) % 97)
                                 .compareTo(
@@ -588,14 +626,14 @@ class _LearnScreenState extends State<LearnScreen> {
                                       : 'Correct! (+15 XP)';
                                 } else {
                                   _quizFeedback = isTr
-                                      ? 'Yanlış! Doğrusu: ${quizWord.meaningFor(widget.state.appLanguage)}'
-                                      : 'Wrong! Answer: ${quizWord.meaningFor(widget.state.appLanguage)}';
+                                      ? 'Yanlış! Doğrusu: ${widget.state.getWordMeaning(quizWord)}'
+                                      : 'Wrong! Answer: ${widget.state.getWordMeaning(quizWord)}';
                                 }
                                 _quizIndex = (_quizIndex + 1) % words.length;
                               });
                             },
                             child:
-                                Text(opt.meaningFor(widget.state.appLanguage)),
+                                Text(widget.state.getWordMeaning(opt)),
                           ),
                         ),
                       ),
@@ -668,10 +706,20 @@ class _LearnScreenState extends State<LearnScreen> {
                             Wrap(
                               spacing: 6,
                               runSpacing: 6,
-                              children:
-                                  'Moving to a new city offers a unique opportunity to collaborate with resilient people.'
-                                      .split(' ')
-                                      .map((tok) {
+                              children: (() {
+                                const passages = {
+                                  'de':
+                                      'Am Bahnhof gibt es eine gute Gelegenheit für neue Erfahrungen.',
+                                  'fr':
+                                      'Chaque nouvelle ville offre une belle opportunité de collaborer.',
+                                  'es':
+                                      'Cada nueva ciudad ofrece una gran oportunidad para aprender.',
+                                };
+                                final text = passages[
+                                        widget.state.activeTargetLanguage] ??
+                                    'Moving to a new city offers a unique opportunity to collaborate with resilient people.';
+                                return text.split(' ');
+                              })().map((tok) {
                                 final clean = tok
                                     .replaceAll(RegExp(r'[.,!?;:]'), '')
                                     .toLowerCase();
@@ -729,7 +777,7 @@ class _LearnScreenState extends State<LearnScreen> {
                                     Expanded(
                                       child: Text(
                                         _lingqSelectedWord != null
-                                            ? '${_lingqSelectedWord!.word}: ${_lingqSelectedWord!.meaningFor(widget.state.appLanguage)}'
+                                            ? '${_lingqSelectedWord!.word}: ${widget.state.getWordMeaning(_lingqSelectedWord!)}'
                                             : '"$_lingqSelectedToken" — ${isTr ? 'Kelimeye dokundun' : 'Tapped word'}',
                                         style: const TextStyle(
                                             fontSize: 12,

@@ -373,7 +373,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 children: [
                   Text(
                     _revealWordOfDay
-                        ? wordOfDay.meaningFor(widget.state.appLanguage)
+                        ? widget.state.getWordMeaning(wordOfDay)
                         : '••••••••',
                     style: const TextStyle(
                       color: Colors.white,

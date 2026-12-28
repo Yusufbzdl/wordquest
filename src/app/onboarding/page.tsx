@@ -39,17 +39,13 @@ export default function OnboardingPage() {
 
   // Ekran 4: Seçilen tek bir dil için A1->A2->B1->B2->C1->C2 sık kullanılan gündelik kelimelerle sıralı test
   const [packWords, setPackWords] = useState<WordItem[]>([]);
-  const [activeTestLang, setActiveTestLang] = useState<string>("en");
-
-  useEffect(() => {
-    if (!selectedLangs.includes(activeTestLang)) {
-      setActiveTestLang(selectedLangs[0] ?? "en");
-    }
-  }, [selectedLangs, activeTestLang]);
+  const [activeTestLangState, setActiveTestLang] = useState<string>("en");
+  const activeTestLang = selectedLangs.includes(activeTestLangState)
+    ? activeTestLangState
+    : (selectedLangs[0] ?? "en");
 
   useEffect(() => {
     let cancelled = false;
-    setPackWords([]);
     fetch(`/data/vocab/${activeTestLang}.json`)
       .then((r) => (r.ok ? r.json() : null))
       .then((data: { words?: [string, CEFRLevel, number][] } | null) => {
@@ -58,7 +54,18 @@ export default function OnboardingPage() {
         for (const lvl of LEVELS_ORDER) {
           // Her seviyedeki günlük konuşmada ve halk arasında en sık kullanılan popüler kelimelerden 100'er adet al
           const ofLvl = data.words
-            .filter(([w, c]) => c === lvl && !w.includes("'") && w.length >= 2)
+            .filter(
+              ([w, c]) =>
+                c === lvl &&
+                !w.includes("'") &&
+                !w.includes("’") &&
+                !w.endsWith(".") &&
+                !w.includes("--") &&
+                w.length >= 2 &&
+                !["don", "didn", "doesn", "isn", "wasn", "aren", "weren", "won", "uh", "um", "mr", "mrs", "ms", "dr"].includes(
+                  w.toLowerCase()
+                )
+            )
             .sort((a, b) => a[2] - b[2])
             .slice(0, 100);
           for (const [w, c, rank] of ofLvl) {

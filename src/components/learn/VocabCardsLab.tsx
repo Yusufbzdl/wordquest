@@ -1,10 +1,15 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { Bookmark, Brain, Check, RotateCcw, Volume2, X } from "lucide-react";
+import { Bookmark, Brain, Check, Eye, EyeOff, RotateCcw, Volume2, X } from "lucide-react";
 import { useWordQuest } from "@/context/WordQuestContext";
 import { speakText } from "@/lib/speech";
 import { getWordMeaningInNative, UI_STRINGS } from "@/lib/i18n";
+import {
+  fetchWordTranslation,
+  hasRealTranslation,
+  isPlaceholderTranslation,
+} from "@/lib/translate";
 import { calculateGeneralCEFR, getVerifiedWordCount } from "@/lib/algorithms";
 import { WordItem, WordSense } from "@/types/wordquest";
 
@@ -40,32 +45,52 @@ export function VocabCardsLab() {
   const [method, setMethod] = useState<LearningMethod>("card");
   const [answerInput, setAnswerInput] = useState("");
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [showMeaning, setShowMeaning] = useState(false);
   const [showGrammarTip, setShowGrammarTip] = useState(false);
-  const [liveSenses, setLiveSenses] = useState<WordSense[]>([]);
-  const [liveIpa, setLiveIpa] = useState<string | null>(null);
-  const [mnemonicInput, setMnemonicInput] = useState("");
+  const [fetchedDict, setFetchedDict] = useState<{
+    wordId: string;
+    senses: WordSense[];
+    ipa: string | null;
+  } | null>(null);
+  const [mnemonicDraft, setMnemonicDraft] = useState<{
+    wordId: string;
+    text: string;
+  } | null>(null);
   const [mnemonicsMap, setMnemonicsMap] = useState<Record<string, string>>({});
   const [startedAt, setStartedAt] = useState<number>(0);
 
   useEffect(() => {
-    setStartedAt(Date.now());
-    try {
-      const saved = localStorage.getItem("wordquest_mnemonics_v1");
-      if (saved) setMnemonicsMap(JSON.parse(saved));
-    } catch {
-      // ignore
-    }
+    const id = requestAnimationFrame(() => {
+      setStartedAt(Date.now());
+      try {
+        const saved = localStorage.getItem("wordquest_mnemonics_v1");
+        if (saved) setMnemonicsMap(JSON.parse(saved));
+      } catch {
+        // ignore
+      }
+    });
+    return () => cancelAnimationFrame(id);
   }, []);
 
   const current: WordItem = langWords[index % langWords.length];
   const progress = user.wordProgress[current.id];
   const inNotebook = user.personalNotebook.includes(current.id);
+  const liveSenses =
+    current.meanings && current.meanings.length > 0
+      ? current.meanings
+      : fetchedDict?.wordId === current.id
+        ? fetchedDict.senses
+        : [];
+  const liveIpa = fetchedDict?.wordId === current.id ? fetchedDict.ipa : null;
+  const mnemonicInput =
+    mnemonicDraft?.wordId === current.id
+      ? mnemonicDraft.text
+      : (mnemonicsMap[current.id] ?? "");
+  const setMnemonicInput = (text: string) =>
+    setMnemonicDraft({ wordId: current.id, text });
 
   // Canlı Çoklu Anlam (Polysemy) Sözlük Sorgusu (İngilizce frekans kelimeleri için)
   useEffect(() => {
-    setLiveSenses(current.meanings ?? []);
-    setLiveIpa(null);
-    setMnemonicInput(mnemonicsMap[current.id] ?? "");
     if (current.languageCode !== "en" || (current.meanings && current.meanings.length > 0)) {
       return;
     }
@@ -75,7 +100,6 @@ export function VocabCardsLab() {
       .then((data) => {
         if (cancelled || !Array.isArray(data) || !data[0]) return;
         const entry = data[0];
-        if (entry.phonetic) setLiveIpa(entry.phonetic);
         const extracted: WordSense[] = [];
         for (const m of entry.meanings ?? []) {
           for (const d of (m.definitions ?? []).slice(0, 2)) {
@@ -88,13 +112,17 @@ export function VocabCardsLab() {
           }
           if (extracted.length >= 4) break;
         }
-        if (extracted.length > 0) setLiveSenses(extracted);
+        setFetchedDict({
+          wordId: current.id,
+          senses: extracted,
+          ipa: entry.phonetic ?? null,
+        });
       })
       .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [current, mnemonicsMap]);
+  }, [current]);
 
   const saveMnemonic = () => {
     const updated = { ...mnemonicsMap, [current.id]: mnemonicInput.trim() };
@@ -106,17 +134,50 @@ export function VocabCardsLab() {
     }
   };
 
+  const [fetchedTrans, setFetchedTrans] = useState<{
+    key: string;
+    text: string;
+  } | null>(null);
+  const transKey = `${current.id}|${user.uiLanguage}`;
+  const liveTranslation =
+    fetchedTrans?.key === transKey ? fetchedTrans.text : null;
+
+  useEffect(() => {
+    if (current.languageCode === user.uiLanguage) return;
+    const needsFetch =
+      (user.uiLanguage === "tr" &&
+        isPlaceholderTranslation(current.word, current.translationTr)) ||
+      (user.uiLanguage === "en" &&
+        isPlaceholderTranslation(current.word, current.translationEn)) ||
+      (user.uiLanguage !== "tr" && user.uiLanguage !== "en");
+    if (!needsFetch) return;
+    let cancelled = false;
+    fetchWordTranslation(current.languageCode, user.uiLanguage, current.word).then(
+      (res) => {
+        if (!cancelled && res) {
+          setFetchedTrans({ key: transKey, text: res });
+        }
+      }
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [current, user.uiLanguage, transKey]);
+
   const options = useMemo(() => {
-    const others = allWords
-      .filter((w) => w.id !== current.id)
-      .slice(0, 3);
+    const pool = langWords.filter((w) => w.id !== current.id && hasRealTranslation(w));
+    const others = (pool.length >= 3 ? pool : allWords.filter((w) => w.id !== current.id && hasRealTranslation(w))).slice(0, 3);
     return [current, ...others].sort((a, b) => a.word.localeCompare(b.word));
-  }, [allWords, current]);
+  }, [allWords, langWords, current]);
+
+  const currentMeaning =
+    liveTranslation ?? getWordMeaningInNative(current, user.uiLanguage);
 
   const nextCard = () => {
     setIndex((i) => (i + 1) % langWords.length);
     setAnswerInput("");
     setFeedback(null);
+    setShowMeaning(false);
     setStartedAt(Date.now());
   };
 
@@ -144,7 +205,7 @@ export function VocabCardsLab() {
     const target =
       method === "tr_to_en" || method === "dictation" || method === "missing_letter"
         ? current.word.toLowerCase()
-        : getWordMeaningInNative(current, user.uiLanguage).toLowerCase();
+        : currentMeaning.toLowerCase();
     const ok = cleaned.length >= 2 && target.includes(cleaned);
     handleSRS(ok, `Yöntem: ${method}`);
   };
@@ -252,18 +313,46 @@ export function VocabCardsLab() {
 
         {method === "card" && (
           <div className="space-y-4">
-            <div className="flex items-center gap-4">
-              <div className="text-4xl">{current.visualEmoji}</div>
-              <div>
-                <h3 className="text-3xl font-extrabold">{current.word}</h3>
-                <div className="text-sm text-[var(--text-secondary)]">
-                  {liveIpa ?? current.ipa} — <strong className="text-[var(--text-primary)]">{getWordMeaningInNative(current, user.uiLanguage)}</strong>
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-center gap-4">
+                <div className="text-4xl">{current.visualEmoji}</div>
+                <div>
+                  <h3 className="text-3xl font-extrabold">{current.word}</h3>
+                  <div className="text-sm text-[var(--text-secondary)]">
+                    {liveIpa ?? current.ipa}
+                    {showMeaning && (
+                      <>
+                        {" "}
+                        —{" "}
+                        <strong className="text-teal-400">
+                          {currentMeaning}
+                        </strong>
+                      </>
+                    )}
+                  </div>
                 </div>
               </div>
+              <button
+                type="button"
+                onClick={() => setShowMeaning((v) => !v)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-teal-500/15 text-teal-400 border border-teal-500/30 text-xs font-bold hover:bg-teal-500/25 transition-colors"
+              >
+                {showMeaning ? (
+                  <>
+                    <EyeOff className="w-4 h-4" />
+                    {user.uiLanguage === "tr" ? "Anlamı Gizle" : "Hide Meaning"}
+                  </>
+                ) : (
+                  <>
+                    <Eye className="w-4 h-4" />
+                    {user.uiLanguage === "tr" ? "Anlamı Göster" : "Show Meaning"}
+                  </>
+                )}
+              </button>
             </div>
 
             {/* Çoklu Anlamlar / Polysemy (Senses) */}
-            {liveSenses.length > 0 && (
+            {showMeaning && liveSenses.length > 0 && (
               <div className="p-3.5 rounded-2xl bg-[var(--bg-muted)] space-y-1.5 text-xs">
                 <div className="font-bold text-teal-400">
                   Çoklu Anlamlar / Bağlamlar ({liveSenses.length} anlam)
@@ -303,9 +392,11 @@ export function VocabCardsLab() {
 
             <div className="p-4 rounded-2xl bg-[var(--bg-muted)]">
               <div className="text-sm font-medium">&ldquo;{current.exampleSentence}&rdquo;</div>
-              <div className="text-xs text-[var(--text-secondary)] mt-1">
-                {current.exampleTranslationTr}
-              </div>
+              {showMeaning && current.exampleTranslationTr && (
+                <div className="text-xs text-[var(--text-secondary)] mt-1">
+                  {current.exampleTranslationTr}
+                </div>
+              )}
             </div>
 
             <div className="grid sm:grid-cols-2 gap-3 text-xs">
@@ -411,12 +502,12 @@ export function VocabCardsLab() {
                     )}
                   </div>
                   <div className="text-xs text-[var(--text-secondary)]">
-                    İpucu: {getWordMeaningInNative(current, user.uiLanguage)}
+                    İpucu: {currentMeaning}
                   </div>
                 </div>
               )}
               {method === "tr_to_en" && (
-                <div className="text-xl font-bold">{getWordMeaningInNative(current, user.uiLanguage)}</div>
+                <div className="text-xl font-bold">{currentMeaning}</div>
               )}
               {method === "dictation" && (
                 <button
@@ -430,7 +521,7 @@ export function VocabCardsLab() {
               {method === "missing_letter" && (
                 <div>
                   <div className="text-xs text-[var(--text-secondary)] mb-1">
-                    {getWordMeaningInNative(current, user.uiLanguage)}
+                    {currentMeaning}
                   </div>
                   <div className="text-2xl font-mono font-bold tracking-widest">
                     {maskedWord}

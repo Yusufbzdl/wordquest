@@ -61,8 +61,34 @@ class WordItem {
     this.meanings = const [],
   });
 
+  bool get hasRealTranslation {
+    bool isBad(String s) {
+      final t = s.trim().toLowerCase();
+      final w = word.trim().toLowerCase();
+      if (t.isEmpty || t == w) return true;
+      if (t.startsWith('$w (') && t.endsWith(')')) return true;
+      return false;
+    }
+    return !isBad(translationTr) || !isBad(translationEn);
+  }
+
   String meaningFor(String appLang) {
-    return appLang == 'tr' ? translationTr : translationEn;
+    bool isBad(String s) {
+      final t = s.trim().toLowerCase();
+      final w = word.trim().toLowerCase();
+      if (t.isEmpty || t == w) return true;
+      if (t.startsWith('$w (') && t.endsWith(')')) return true;
+      return false;
+    }
+
+    if (appLang == 'tr') {
+      if (!isBad(translationTr)) return translationTr;
+      if (!isBad(translationEn)) return translationEn;
+      return '';
+    }
+    if (!isBad(translationEn)) return translationEn;
+    if (!isBad(translationTr)) return translationTr;
+    return '';
   }
 }
 
