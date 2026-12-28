@@ -210,14 +210,70 @@ class WordQuestState extends ChangeNotifier {
     return real.isNotEmpty ? real : List<WordItem>.from(mobileWordBank);
   }
 
-  CEFRLevel get currentLevel {
-    if (skillAvg >= 82 && verifiedWordCount >= 20) return CEFRLevel.c2;
-    if (skillAvg >= 68 && verifiedWordCount >= 12) return CEFRLevel.c1;
-    if (skillAvg >= 55 && verifiedWordCount >= 6) return CEFRLevel.b2;
-    if (skillAvg >= 42) return CEFRLevel.b1;
-    if (skillAvg >= 25) return CEFRLevel.a2;
-    return CEFRLevel.a1;
+  static const int levelWordTarget = 1000;
+  static const int levelPassAccuracyPct = 70;
+  static const int quizMinQuestions = 20;
+
+  int get overallAccuracyPct {
+    int correct = 0;
+    int wrong = 0;
+    for (final p in wordProgress.values) {
+      correct += p.correctCount;
+      wrong += p.wrongCount;
+    }
+    final total = correct + wrong;
+    if (total == 0) return 0;
+    return ((correct / total) * 100).round();
   }
+
+  // Kullanıcı her zaman A2'den başlar; üst seviyeye geçiş için 1000+ kelime ve >= %70 bilme oranı gerekir
+  CEFRLevel get currentLevel {
+    final acc = overallAccuracyPct;
+    final words = verifiedWordCount;
+    if (words >= 4000 && acc >= levelPassAccuracyPct) return CEFRLevel.c2;
+    if (words >= 3000 && acc >= levelPassAccuracyPct) return CEFRLevel.c1;
+    if (words >= 2000 && acc >= levelPassAccuracyPct) return CEFRLevel.b2;
+    if (words >= 1000 && acc >= levelPassAccuracyPct) return CEFRLevel.b1;
+    return CEFRLevel.a2;
+  }
+
+  CEFRLevel? get nextLevel {
+    switch (currentLevel) {
+      case CEFRLevel.a1:
+        return CEFRLevel.a2;
+      case CEFRLevel.a2:
+        return CEFRLevel.b1;
+      case CEFRLevel.b1:
+        return CEFRLevel.b2;
+      case CEFRLevel.b2:
+        return CEFRLevel.c1;
+      case CEFRLevel.c1:
+        return CEFRLevel.c2;
+      case CEFRLevel.c2:
+        return null;
+    }
+  }
+
+  int get currentLevelWordTarget {
+    switch (currentLevel) {
+      case CEFRLevel.a1:
+        return 500;
+      case CEFRLevel.a2:
+        return 1000;
+      case CEFRLevel.b1:
+        return 2000;
+      case CEFRLevel.b2:
+        return 3000;
+      case CEFRLevel.c1:
+        return 4000;
+      case CEFRLevel.c2:
+        return 5000;
+    }
+  }
+
+  bool get canAdvanceLevel =>
+      verifiedWordCount >= currentLevelWordTarget &&
+      overallAccuracyPct >= levelPassAccuracyPct;
 
   List<WordItem> get levelMatchedWords {
     final base = activeWords;

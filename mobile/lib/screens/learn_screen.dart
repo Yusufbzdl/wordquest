@@ -17,6 +17,8 @@ class _LearnScreenState extends State<LearnScreen> {
   int _cardIndex = 0;
   int _quizIndex = 0;
   int _quizScore = 0;
+  int _quizCorrect = 0;
+  bool _quizFinished = false;
   String? _quizFeedback;
   bool _showGrammarTip = false;
   bool _showCardMeaning = false;
@@ -566,28 +568,121 @@ class _LearnScreenState extends State<LearnScreen> {
                   ],
                 ),
 
-                // 2. Quiz
-                Padding(
+                // 2. Quiz (En az 20 soru + %70 geçme barajı + Seviye ilerleme)
+                ListView(
                   padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
+                  children: [
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${isTr ? 'Seviye' : 'Level'}: ${widget.state.currentLevel.name.toUpperCase()}${widget.state.nextLevel != null ? ' → ${widget.state.nextLevel!.name.toUpperCase()}' : ''}',
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFF2DD4BF)),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              isTr
+                                  ? 'Günlük Kelime: ${widget.state.verifiedWordCount}/${widget.state.currentLevelWordTarget}+ · Bilme Oranı: %${widget.state.overallAccuracyPct} (Baraj: %70)'
+                                  : 'Words: ${widget.state.verifiedWordCount}/${widget.state.currentLevelWordTarget}+ · Accuracy: ${widget.state.overallAccuracyPct}% (Pass: 70%)',
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                            const SizedBox(height: 6),
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(8),
+                              child: LinearProgressIndicator(
+                                value: (widget.state.verifiedWordCount /
+                                        widget.state.currentLevelWordTarget)
+                                    .clamp(0.0, 1.0),
+                                minHeight: 7,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    if (_quizFinished) ...[
+                      Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(20),
+                          child: Column(
+                            children: [
+                              Text(
+                                isTr
+                                    ? '20 Soruluk Quiz Tamamlandı!'
+                                    : '20-Question Quiz Complete!',
+                                style: const TextStyle(
+                                    fontSize: 18, fontWeight: FontWeight.w900),
+                              ),
+                              const SizedBox(height: 8),
+                              Builder(builder: (_) {
+                                final pct = ((_quizCorrect /
+                                            WordQuestState.quizMinQuestions) *
+                                        100)
+                                    .round();
+                                final passed =
+                                    pct >= WordQuestState.levelPassAccuracyPct;
+                                return Text(
+                                  '${isTr ? 'Başarı' : 'Accuracy'}: %$pct ($_quizCorrect/${WordQuestState.quizMinQuestions}) — ${passed ? (isTr ? '✅ %70 barajı geçildi!' : '✅ Passed 70%!') : (isTr ? '⚠️ En az %70 gerekli' : '⚠️ Need at least 70%')}',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    color: passed
+                                        ? const Color(0xFF10B981)
+                                        : Colors.amber,
+                                  ),
+                                );
+                              }),
+                              const SizedBox(height: 14),
+                              FilledButton(
+                                onPressed: () => setState(() {
+                                  _quizIndex = 0;
+                                  _quizScore = 0;
+                                  _quizCorrect = 0;
+                                  _quizFinished = false;
+                                  _quizFeedback = null;
+                                }),
+                                child: Text(isTr
+                                    ? 'Yeni 20 Soruluk Quiz Başlat'
+                                    : 'Start New 20-Question Quiz'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ] else ...[
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Text(
-                            '${quizWord.cefr.name.toUpperCase()} · Quiz',
+                            '${quizWord.cefr.name.toUpperCase()} · ${isTr ? 'Soru' : 'Q'} ${(_quizIndex % WordQuestState.quizMinQuestions) + 1}/${WordQuestState.quizMinQuestions}',
                             style: const TextStyle(
                                 color: Color(0xFF2DD4BF),
                                 fontWeight: FontWeight.bold),
                           ),
                           Text(
-                            'Score: $_quizScore',
+                            'Score: $_quizScore · %${_quizIndex > 0 ? ((_quizCorrect / _quizIndex) * 100).round() : 0}',
                             style: const TextStyle(fontWeight: FontWeight.bold),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 6),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: LinearProgressIndicator(
+                          value: ((_quizIndex %
+                                      WordQuestState.quizMinQuestions) +
+                                  1) /
+                              WordQuestState.quizMinQuestions,
+                          minHeight: 6,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
                       Text(
                         quizWord.word,
                         style: const TextStyle(
@@ -621,6 +716,7 @@ class _LearnScreenState extends State<LearnScreen> {
                               setState(() {
                                 if (ok) {
                                   _quizScore += 15;
+                                  _quizCorrect += 1;
                                   _quizFeedback = isTr
                                       ? 'Doğru! (+15 XP)'
                                       : 'Correct! (+15 XP)';
@@ -629,11 +725,16 @@ class _LearnScreenState extends State<LearnScreen> {
                                       ? 'Yanlış! Doğrusu: ${widget.state.getWordMeaning(quizWord)}'
                                       : 'Wrong! Answer: ${widget.state.getWordMeaning(quizWord)}';
                                 }
-                                _quizIndex = (_quizIndex + 1) % words.length;
+                                if (_quizIndex + 1 >=
+                                    WordQuestState.quizMinQuestions) {
+                                  _quizFinished = true;
+                                  widget.state.addReward(ok ? 40 : 20, 15);
+                                } else {
+                                  _quizIndex += 1;
+                                }
                               });
                             },
-                            child:
-                                Text(widget.state.getWordMeaning(opt)),
+                            child: Text(widget.state.getWordMeaning(opt)),
                           ),
                         ),
                       ),
@@ -648,7 +749,7 @@ class _LearnScreenState extends State<LearnScreen> {
                         ),
                       ],
                     ],
-                  ),
+                  ],
                 ),
 
                 // 3. Sınav Merkezi

@@ -6,6 +6,13 @@ import { useWordQuest } from "@/context/WordQuestContext";
 import { EXAMS_CATALOG, EXAM_QUESTIONS } from "@/data/wordquestData";
 import { CEFRLevel } from "@/types/wordquest";
 import { getWordMeaningInNative, UI_STRINGS } from "@/lib/i18n";
+import { hasRealTranslation } from "@/lib/translate";
+import {
+  calculateLevelProgression,
+  getVerifiedWordCount,
+  LEVEL_PASS_ACCURACY_PCT,
+  QUIZ_MIN_QUESTIONS,
+} from "@/lib/algorithms";
 
 type QuizType =
   | "daily"
@@ -36,7 +43,7 @@ export function QuizAndExamsLab({ mode }: { mode: "quiz" | "exams" }) {
   const [quizCorrect, setQuizCorrect] = useState(0);
   const [quizWrongWords, setQuizWrongWords] = useState<string[]>([]);
   const [quizFinished, setQuizFinished] = useState(false);
-  const [timedLeft, setTimedLeft] = useState(20);
+  const [timedLeft, setTimedLeft] = useState(90);
 
   // Sınav Merkezi State
   const [examFilter, setExamFilter] = useState<"all" | "language" | "academic">("all");
@@ -47,23 +54,55 @@ export function QuizAndExamsLab({ mode }: { mode: "quiz" | "exams" }) {
   const [examSubmitted, setExamSubmitted] = useState(false);
   const [archiveYear, setArchiveYear] = useState("2024");
 
+  const verifiedCount = getVerifiedWordCount(user, user.activeLanguageCode);
+  const levelProg = useMemo(
+    () => calculateLevelProgression(verifiedCount, user.wordProgress),
+    [verifiedCount, user.wordProgress]
+  );
+
   const quizPool = useMemo(() => {
-    const langWords = allWords.filter((w) => w.languageCode === user.activeLanguageCode);
+    const order: Record<CEFRLevel, number> = { A1: 1, A2: 2, B1: 3, B2: 4, C1: 5, C2: 6 };
+    const byLang = allWords.filter((w) => w.languageCode === user.activeLanguageCode);
+    const realLang = byLang.filter((w) => hasRealTranslation(w));
+    const baseSource = realLang.length > 0 ? realLang : allWords.filter((w) => hasRealTranslation(w));
+
+    // Kullanıcı A2'den başlar: önce mevcut seviye ve üstü, sonra diğerleri
+    const minOrder = order[levelProg.level] ?? 2;
+    const prioritized = [
+      ...baseSource.filter((w) => (order[w.cefr] ?? 2) >= minOrder),
+      ...baseSource.filter((w) => (order[w.cefr] ?? 2) < minOrder),
+    ];
+
+    let source = prioritized;
     if (quizType === "difficult") {
-      const hard = langWords.filter((w) => (user.wordProgress[w.id]?.wrongCount ?? 0) > 0);
-      return (hard.length > 0 ? hard : langWords).slice(0, 5);
+      const hard = prioritized.filter((w) => (user.wordProgress[w.id]?.wrongCount ?? 0) > 0);
+      if (hard.length > 0) source = [...hard, ...prioritized];
     }
-    return langWords.slice(0, 5);
-  }, [allWords, quizType, user.activeLanguageCode, user.wordProgress]);
+
+    // Quizde EN AZ 20 soru olacak şekilde havuzu doldur
+    const pool = [];
+    for (let i = 0; i < QUIZ_MIN_QUESTIONS; i++) {
+      const picked = source[i % source.length];
+      if (picked) pool.push(picked);
+    }
+    return pool;
+  }, [allWords, levelProg.level, quizType, user.activeLanguageCode, user.wordProgress]);
 
   const currentQuizWord = quizPool[quizIndex];
 
   const quizOptions = useMemo(() => {
     if (!currentQuizWord) return [];
     const sameLangOthers = allWords
-      .filter((w) => w.id !== currentQuizWord.id && w.languageCode === currentQuizWord.languageCode)
+      .filter(
+        (w) =>
+          w.id !== currentQuizWord.id &&
+          w.languageCode === currentQuizWord.languageCode &&
+          hasRealTranslation(w)
+      )
       .slice(0, 3);
-    const fallbackOthers = allWords.filter((w) => w.id !== currentQuizWord.id).slice(0, 3);
+    const fallbackOthers = allWords
+      .filter((w) => w.id !== currentQuizWord.id && hasRealTranslation(w))
+      .slice(0, 3);
     const others = sameLangOthers.length >= 3 ? sameLangOthers : fallbackOthers;
     return shuffleStable([currentQuizWord, ...others.slice(0, 3)], quizIndex + 7);
   }, [allWords, currentQuizWord, quizIndex]);
@@ -129,20 +168,47 @@ export function QuizAndExamsLab({ mode }: { mode: "quiz" | "exams" }) {
     setQuizCorrect(0);
     setQuizWrongWords([]);
     setQuizFinished(false);
-    setTimedLeft(20);
+    setTimedLeft(90);
   };
 
   if (mode === "quiz") {
+    const liveAccuracy =
+      quizIndex > 0 ? Math.round((quizCorrect / quizIndex) * 100) : 0;
+    const finalAccuracy = Math.round(
+      (quizCorrect / Math.max(1, quizPool.length)) * 100
+    );
+    const passedThreshold = finalAccuracy >= LEVEL_PASS_ACCURACY_PCT;
+
     return (
       <div className="space-y-5">
+        {/* Seviye Atlama Barajı Özeti (A2 -> B1 -> B2 -> C1 -> C2) */}
+        <div className="wq-card rounded-2xl p-4 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
+            <span className="text-teal-400">
+              Seviye: {levelProg.level}
+              {levelProg.nextLevel ? ` → ${levelProg.nextLevel}` : " (Zirve)"}
+            </span>
+            <span>
+              Günlük Kelime: {levelProg.verifiedWordCount} / {levelProg.wordTarget}+ ·
+              Bilme Oranı: %{levelProg.accuracyPct} (Baraj: %{LEVEL_PASS_ACCURACY_PCT})
+            </span>
+          </div>
+          <div className="w-full h-2 rounded-full bg-[var(--bg-muted)] overflow-hidden">
+            <div
+              className="h-full bg-gradient-to-r from-indigo-500 to-teal-400 transition-all"
+              style={{ width: `${levelProg.wordProgressPct}%` }}
+            />
+          </div>
+        </div>
+
         <div className="flex flex-wrap gap-2">
           {[
-            { id: "daily", label: "Günlük Quiz" },
-            { id: "vocab", label: "Kelime Testi" },
-            { id: "difficult", label: "Zor Kelimeler Testi" },
-            { id: "level", label: "Seviye Testi (A1–C2)" },
+            { id: "daily", label: "Günlük Quiz (20 Soru)" },
+            { id: "vocab", label: "Kelime Testi (20 Soru)" },
+            { id: "difficult", label: "Zor Kelimeler (20 Soru)" },
+            { id: "level", label: "Seviye Testi (A2–C2)" },
             { id: "listening_visual", label: "Dinleme / Görsel" },
-            { id: "timed", label: "Zamanlı Meydan Okuma (20 sn)" },
+            { id: "timed", label: "Zamanlı (90 sn / 20 Soru)" },
           ].map((qt) => (
             <button
               key={qt.id}
@@ -161,15 +227,23 @@ export function QuizAndExamsLab({ mode }: { mode: "quiz" | "exams" }) {
 
         {!quizFinished && currentQuizWord ? (
           <div className="wq-card rounded-3xl p-6 space-y-4">
-            <div className="flex justify-between text-xs text-[var(--text-secondary)]">
-              <span>
-                Soru {quizIndex + 1} / {quizPool.length}
-              </span>
-              <div className="flex items-center gap-3">
-                {quizType === "timed" && (
-                  <span className="font-bold text-amber-400">⏱ {timedLeft} sn</span>
-                )}
-                <span>CEFR {currentQuizWord.cefr}</span>
+            <div className="space-y-2">
+              <div className="flex justify-between text-xs text-[var(--text-secondary)] font-semibold">
+                <span>
+                  Soru {quizIndex + 1} / {quizPool.length} · Doğruluk: %{liveAccuracy}
+                </span>
+                <div className="flex items-center gap-3">
+                  {quizType === "timed" && (
+                    <span className="font-bold text-amber-400">⏱ {timedLeft} sn</span>
+                  )}
+                  <span>CEFR {currentQuizWord.cefr}</span>
+                </div>
+              </div>
+              <div className="w-full h-1.5 rounded-full bg-[var(--bg-muted)] overflow-hidden">
+                <div
+                  className="h-full bg-blue-500 transition-all"
+                  style={{ width: `${Math.round(((quizIndex + 1) / quizPool.length) * 100)}%` }}
+                />
               </div>
             </div>
             <div className="text-2xl font-bold">
@@ -198,7 +272,7 @@ export function QuizAndExamsLab({ mode }: { mode: "quiz" | "exams" }) {
               <div>
                 <h3 className="text-xl font-bold">Quiz Sonuç Analizi</h3>
                 <p className="text-xs text-[var(--text-secondary)]">
-                  Başarı Oranı: %{Math.round((quizCorrect / Math.max(1, quizPool.length)) * 100)} ·{" "}
+                  Başarı Oranı: <strong>%{finalAccuracy}</strong> ({passedThreshold ? "✅ %70 barajı geçildi!" : "⚠️ En az %70 gerekli"}) ·{" "}
                   {quizCorrect} Doğru / {quizPool.length - quizCorrect} Yanlış
                 </p>
               </div>

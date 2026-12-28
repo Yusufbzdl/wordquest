@@ -12,13 +12,17 @@ import {
   WordStatus,
 } from "@/types/wordquest";
 
+export const LEVEL_EVERYDAY_WORD_TARGET = 1000;
+export const LEVEL_PASS_ACCURACY_PCT = 70;
+export const QUIZ_MIN_QUESTIONS = 20;
+
 export const CEFR_WORD_TARGETS: Record<CEFRLevel, number> = {
   A1: 500,
   A2: 1000,
   B1: 2000,
-  B2: 3500,
-  C1: 5000,
-  C2: 8000,
+  B2: 3000,
+  C1: 4000,
+  C2: 5000,
 };
 
 const SRS_INTERVALS_MINUTES = [
@@ -52,21 +56,80 @@ export function getRecommendedDailyGoal(
 }
 
 /**
- * Kelime Seviyesi (sadece öğrenilen/doğrulanan kelime sayısına göre)
+ * Kelime Seviyesi: Kullanıcı A2'den başlar; her seviyede en az 1.000+ gündelik kelime hedeflenir.
  */
 export function calculateWordCEFR(verifiedWordCount: number): CEFRLevel {
-  if (verifiedWordCount >= 8000) return "C2";
-  if (verifiedWordCount >= 5000) return "C1";
-  if (verifiedWordCount >= 3500) return "B2";
+  if (verifiedWordCount >= 5000) return "C2";
+  if (verifiedWordCount >= 4000) return "C1";
+  if (verifiedWordCount >= 3000) return "B2";
   if (verifiedWordCount >= 2000) return "B1";
-  if (verifiedWordCount >= 1000) return "A2";
-  return "A1";
+  return "A2";
+}
+
+export function getOverallAccuracyPct(
+  wordProgress: Record<string, UserWordProgress>
+): number {
+  let correct = 0;
+  let wrong = 0;
+  for (const p of Object.values(wordProgress)) {
+    correct += p.correctCount;
+    wrong += p.wrongCount;
+  }
+  const total = correct + wrong;
+  if (total === 0) return 0;
+  return Math.round((correct / total) * 100);
+}
+
+export function calculateLevelProgression(
+  verifiedWordCount: number,
+  wordProgress: Record<string, UserWordProgress>
+): {
+  level: CEFRLevel;
+  nextLevel: CEFRLevel | null;
+  wordTarget: number;
+  verifiedWordCount: number;
+  accuracyPct: number;
+  wordProgressPct: number;
+  canAdvance: boolean;
+} {
+  const order: CEFRLevel[] = ["A2", "B1", "B2", "C1", "C2"];
+  const accuracyPct = getOverallAccuracyPct(wordProgress);
+  let levelIdx = 0; // Kullanıcı her zaman A2'den başlar
+
+  // Bir sonraki seviyeye geçmek için 1000+ kelimelik baraj VE en az %70 bilme oranı gerekir
+  for (let i = 0; i < order.length - 1; i++) {
+    const needed = CEFR_WORD_TARGETS[order[i]];
+    if (verifiedWordCount >= needed && accuracyPct >= LEVEL_PASS_ACCURACY_PCT) {
+      levelIdx = i + 1;
+    } else {
+      break;
+    }
+  }
+
+  const level = order[levelIdx];
+  const nextLevel = levelIdx < order.length - 1 ? order[levelIdx + 1] : null;
+  const wordTarget = CEFR_WORD_TARGETS[level];
+  const wordProgressPct = Math.min(
+    100,
+    Math.round((verifiedWordCount / Math.max(1, wordTarget)) * 100)
+  );
+  const canAdvance =
+    verifiedWordCount >= wordTarget && accuracyPct >= LEVEL_PASS_ACCURACY_PCT;
+
+  return {
+    level,
+    nextLevel,
+    wordTarget,
+    verifiedWordCount,
+    accuracyPct,
+    wordProgressPct,
+    canAdvance,
+  };
 }
 
 /**
  * Çift Göstergeli Seviye Hesaplama Sistemi:
- * Genel Dil Seviyesi = Kelime hatırlama başarısı + Okuma, Dinleme, Dil Bilgisi, Yazma, Konuşma bileşimi.
- * 3.000 kelime ezberlemiş ancak cümle kuramayan kullanıcı doğrudan B2 ilan edilmez.
+ * Kullanıcı A2'den başlar; üst seviyeye geçişte en az %70 başarı + beceri ortalaması aranır.
  */
 export function calculateGeneralCEFR(
   verifiedWordCount: number,
@@ -80,16 +143,15 @@ export function calculateGeneralCEFR(
       skills.grammar) /
     5;
 
-  const vocabScore = Math.min(100, (verifiedWordCount / 8000) * 100);
+  const vocabScore = Math.min(100, (verifiedWordCount / 5000) * 100);
   // %40 kelime hazinesi, %60 aktif dil becerileri
   const compositeScore = Math.round(vocabScore * 0.4 + skillAvg * 0.6);
 
-  if (compositeScore >= 88 && skillAvg >= 82) return { level: "C2", compositeScore };
-  if (compositeScore >= 74 && skillAvg >= 68) return { level: "C1", compositeScore };
-  if (compositeScore >= 58 && skillAvg >= 52) return { level: "B2", compositeScore };
-  if (compositeScore >= 42 && skillAvg >= 38) return { level: "B1", compositeScore };
-  if (compositeScore >= 24 && skillAvg >= 22) return { level: "A2", compositeScore };
-  return { level: "A1", compositeScore };
+  if (compositeScore >= 88 && skillAvg >= 82 && verifiedWordCount >= 4000) return { level: "C2", compositeScore };
+  if (compositeScore >= 76 && skillAvg >= 70 && verifiedWordCount >= 3000) return { level: "C1", compositeScore };
+  if (compositeScore >= 64 && skillAvg >= 60 && verifiedWordCount >= 2000) return { level: "B2", compositeScore };
+  if (compositeScore >= 52 && skillAvg >= 48 && verifiedWordCount >= 1000) return { level: "B1", compositeScore };
+  return { level: "A2", compositeScore };
 }
 
 /**
