@@ -1,15 +1,16 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { Bookmark, Check, RotateCcw, Volume2, X } from "lucide-react";
+import { Bookmark, Brain, Check, RotateCcw, Volume2, X } from "lucide-react";
 import { useWordQuest } from "@/context/WordQuestContext";
 import { speakText } from "@/lib/speech";
 import { getWordMeaningInNative, UI_STRINGS } from "@/lib/i18n";
 import { calculateGeneralCEFR, getVerifiedWordCount } from "@/lib/algorithms";
-import { WordItem } from "@/types/wordquest";
+import { WordItem, WordSense } from "@/types/wordquest";
 
 type LearningMethod =
   | "card"
+  | "cloze"
   | "en_to_tr"
   | "tr_to_en"
   | "dictation"
@@ -40,15 +41,70 @@ export function VocabCardsLab() {
   const [answerInput, setAnswerInput] = useState("");
   const [feedback, setFeedback] = useState<string | null>(null);
   const [showGrammarTip, setShowGrammarTip] = useState(false);
+  const [liveSenses, setLiveSenses] = useState<WordSense[]>([]);
+  const [liveIpa, setLiveIpa] = useState<string | null>(null);
+  const [mnemonicInput, setMnemonicInput] = useState("");
+  const [mnemonicsMap, setMnemonicsMap] = useState<Record<string, string>>({});
   const [startedAt, setStartedAt] = useState<number>(0);
 
   useEffect(() => {
     setStartedAt(Date.now());
+    try {
+      const saved = localStorage.getItem("wordquest_mnemonics_v1");
+      if (saved) setMnemonicsMap(JSON.parse(saved));
+    } catch {
+      // ignore
+    }
   }, []);
 
   const current: WordItem = langWords[index % langWords.length];
   const progress = user.wordProgress[current.id];
   const inNotebook = user.personalNotebook.includes(current.id);
+
+  // Canlı Çoklu Anlam (Polysemy) Sözlük Sorgusu (İngilizce frekans kelimeleri için)
+  useEffect(() => {
+    setLiveSenses(current.meanings ?? []);
+    setLiveIpa(null);
+    setMnemonicInput(mnemonicsMap[current.id] ?? "");
+    if (current.languageCode !== "en" || (current.meanings && current.meanings.length > 0)) {
+      return;
+    }
+    let cancelled = false;
+    fetch(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(current.word)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (cancelled || !Array.isArray(data) || !data[0]) return;
+        const entry = data[0];
+        if (entry.phonetic) setLiveIpa(entry.phonetic);
+        const extracted: WordSense[] = [];
+        for (const m of entry.meanings ?? []) {
+          for (const d of (m.definitions ?? []).slice(0, 2)) {
+            extracted.push({
+              pos: m.partOfSpeech ?? "noun",
+              meaning: d.definition,
+              example: d.example,
+            });
+            if (extracted.length >= 4) break;
+          }
+          if (extracted.length >= 4) break;
+        }
+        if (extracted.length > 0) setLiveSenses(extracted);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [current, mnemonicsMap]);
+
+  const saveMnemonic = () => {
+    const updated = { ...mnemonicsMap, [current.id]: mnemonicInput.trim() };
+    setMnemonicsMap(updated);
+    try {
+      localStorage.setItem("wordquest_mnemonics_v1", JSON.stringify(updated));
+    } catch {
+      // ignore
+    }
+  };
 
   const options = useMemo(() => {
     const others = allWords
@@ -99,6 +155,7 @@ export function VocabCardsLab() {
       <div className="flex flex-wrap gap-2">
         {[
           { id: "card", label: "Çok Boyutlu Kart" },
+          { id: "cloze", label: "Cloze (Cümle Boşluğu)" },
           { id: "en_to_tr", label: "Yabancı → Türkçe" },
           { id: "tr_to_en", label: "Türkçe → Yabancı" },
           { id: "dictation", label: "Dikte (Dinle & Yaz)" },
@@ -200,9 +257,48 @@ export function VocabCardsLab() {
               <div>
                 <h3 className="text-3xl font-extrabold">{current.word}</h3>
                 <div className="text-sm text-[var(--text-secondary)]">
-                  {current.ipa} — <strong className="text-[var(--text-primary)]">{getWordMeaningInNative(current, user.uiLanguage)}</strong>
+                  {liveIpa ?? current.ipa} — <strong className="text-[var(--text-primary)]">{getWordMeaningInNative(current, user.uiLanguage)}</strong>
                 </div>
               </div>
+            </div>
+
+            {/* Çoklu Anlamlar / Polysemy (Senses) */}
+            {liveSenses.length > 0 && (
+              <div className="p-3.5 rounded-2xl bg-[var(--bg-muted)] space-y-1.5 text-xs">
+                <div className="font-bold text-teal-400">
+                  Çoklu Anlamlar / Bağlamlar ({liveSenses.length} anlam)
+                </div>
+                {liveSenses.map((s, idx) => (
+                  <div key={idx} className="leading-snug">
+                    <span className="font-bold text-purple-400 mr-1.5">[{s.pos}]</span>
+                    <span>{s.meaning}</span>
+                    {s.example && (
+                      <span className="text-[var(--text-secondary)] italic ml-1.5">
+                        — &ldquo;{s.example}&rdquo;
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Mnemonic (Hafıza İpucu) */}
+            <div className="flex gap-2 items-center text-xs">
+              <Brain className="w-4 h-4 text-purple-400 shrink-0" />
+              <input
+                type="text"
+                value={mnemonicInput}
+                onChange={(e) => setMnemonicInput(e.target.value)}
+                placeholder="Kişisel hafıza ipucu (Mnemonic) ekle..."
+                className="flex-1 px-3 py-1.5 rounded-xl bg-[var(--bg-muted)] border border-[var(--border-color)]"
+              />
+              <button
+                type="button"
+                onClick={saveMnemonic}
+                className="px-3 py-1.5 rounded-xl bg-purple-600 text-white font-bold"
+              >
+                Kaydet
+              </button>
             </div>
 
             <div className="p-4 rounded-2xl bg-[var(--bg-muted)]">
@@ -300,9 +396,25 @@ export function VocabCardsLab() {
           </div>
         )}
 
-        {(method === "tr_to_en" || method === "dictation" || method === "missing_letter") && (
+        {(method === "tr_to_en" || method === "dictation" || method === "missing_letter" || method === "cloze") && (
           <form onSubmit={handleInteractiveSubmit} className="space-y-4">
             <div className="p-5 rounded-2xl bg-[var(--bg-muted)] text-center">
+              {method === "cloze" && (
+                <div className="space-y-2">
+                  <div className="text-xs text-teal-400 font-bold">
+                    Cloze Deletion — Cümledeki boşluğu bağlama göre tamamla
+                  </div>
+                  <div className="text-base font-bold">
+                    {current.exampleSentence.replace(
+                      new RegExp(current.word, "i"),
+                      "______"
+                    )}
+                  </div>
+                  <div className="text-xs text-[var(--text-secondary)]">
+                    İpucu: {getWordMeaningInNative(current, user.uiLanguage)}
+                  </div>
+                </div>
+              )}
               {method === "tr_to_en" && (
                 <div className="text-xl font-bold">{getWordMeaningInNative(current, user.uiLanguage)}</div>
               )}

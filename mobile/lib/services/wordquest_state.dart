@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../data/sample_data.dart';
@@ -17,6 +18,9 @@ class WordQuestState extends ChangeNotifier {
 
   final Map<String, List<WordItem>> _loadedPacks = {};
   final Set<String> _loadingLangs = {};
+  final Map<String, String> mnemonics = {};
+  final List<String> minedSentences = [];
+  final Map<String, List<WordSense>> _liveSensesCache = {};
 
   final Map<String, WordProgress> wordProgress = {
     'en_1': const WordProgress(
@@ -204,5 +208,70 @@ class WordQuestState extends ChangeNotifier {
     };
     skillAvg = map[level] ?? 30;
     notifyListeners();
+  }
+
+  void saveMnemonic(String wordId, String note) {
+    final trimmed = note.trim();
+    if (trimmed.isEmpty) {
+      mnemonics.remove(wordId);
+    } else {
+      mnemonics[wordId] = trimmed;
+    }
+    notifyListeners();
+  }
+
+  bool mineSentence(String sentence) {
+    final trimmed = sentence.trim();
+    if (trimmed.isEmpty || minedSentences.contains(trimmed)) return false;
+    minedSentences.insert(0, trimmed);
+    totalXP += 10;
+    totalCoins += 5;
+    notifyListeners();
+    return true;
+  }
+
+  List<WordSense> getCachedLiveSenses(String word) =>
+      _liveSensesCache[word.toLowerCase()] ?? const [];
+
+  Future<List<WordSense>> fetchLiveSenses(WordItem item) async {
+    final key = item.word.toLowerCase();
+    if (_liveSensesCache.containsKey(key)) {
+      return _liveSensesCache[key]!;
+    }
+    if (item.languageCode != 'en') return const [];
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 4);
+    try {
+      final uri = Uri.parse(
+        'https://api.dictionaryapi.dev/api/v2/entries/en/${Uri.encodeComponent(key)}',
+      );
+      final req = await client.getUrl(uri);
+      final res = await req.close().timeout(const Duration(seconds: 4));
+      if (res.statusCode != 200) return const [];
+      final body = await res.transform(utf8.decoder).join();
+      final decoded = jsonDecode(body);
+      if (decoded is! List || decoded.isEmpty) return const [];
+      final meanings = (decoded[0]['meanings'] as List<dynamic>? ?? []);
+      final senses = <WordSense>[];
+      for (final m in meanings) {
+        final pos = (m['partOfSpeech'] ?? 'noun').toString();
+        final defs = (m['definitions'] as List<dynamic>? ?? []);
+        for (final d in defs.take(2)) {
+          final defText = (d['definition'] ?? '').toString();
+          if (defText.isEmpty) continue;
+          senses.add(WordSense(
+            pos: pos,
+            meaning: defText,
+            example: d['example']?.toString(),
+          ));
+        }
+      }
+      _liveSensesCache[key] = senses.take(5).toList();
+      notifyListeners();
+      return _liveSensesCache[key]!;
+    } catch (_) {
+      return const [];
+    } finally {
+      client.close(force: true);
+    }
   }
 }

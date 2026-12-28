@@ -31,8 +31,45 @@ export function ParagraphLab() {
   const [result, setResult] = useState<ParagraphRubricResult | null>(null);
   const [speed, setSpeed] = useState(1);
   const [selectedWordPopup, setSelectedWordPopup] = useState<WordItem | null>(null);
+  const [minedNotice, setMinedNotice] = useState<string | null>(null);
 
   const exercise = PARAGRAPH_EXERCISES[exIndex % PARAGRAPH_EXERCISES.length];
+
+  const findWordForToken = (token: string): WordItem | undefined => {
+    const clean = token.replace(/[.,!?;:"]/g, "").toLowerCase();
+    if (clean.length < 3) return undefined;
+    return allWords.find((w) => w.word.toLowerCase() === clean) ??
+      allWords.find((w) => clean.length >= 4 && w.word.toLowerCase().includes(clean));
+  };
+
+  const getTokenClass = (token: string): string => {
+    const matched = findWordForToken(token);
+    if (!matched) return "hover:bg-teal-500/20 rounded px-0.5 transition-colors";
+    const status = user.wordProgress[matched.id]?.status;
+    if (status === "learned") {
+      return "bg-emerald-500/15 text-emerald-500 rounded px-1 transition-colors";
+    }
+    if (status === "review" || status === "unknown") {
+      return "bg-amber-500/20 text-amber-500 border-b border-amber-400 rounded px-1 transition-colors";
+    }
+    return "border-b border-blue-400/70 hover:bg-blue-500/15 rounded px-0.5 transition-colors";
+  };
+
+  const handleSentenceMining = () => {
+    try {
+      const key = "wordquest_mined_sentences_v1";
+      const raw = typeof window !== "undefined" ? localStorage.getItem(key) : null;
+      const existing: string[] = raw ? JSON.parse(raw) : [];
+      if (!existing.includes(exercise.text)) {
+        localStorage.setItem(key, JSON.stringify([exercise.text, ...existing].slice(0, 50)));
+      }
+    } catch {
+      // ignore storage errors
+    }
+    addXPAndCoins(10, 5);
+    setMinedNotice("Cümle çalışma destene (Sentence Mining) kaydedildi (+10 XP)!");
+    setTimeout(() => setMinedNotice(null), 3000);
+  };
 
   const handleEvaluate = () => {
     const res = evaluateParagraphTranslation(exercise, translation, allWords);
@@ -45,10 +82,7 @@ export function ParagraphLab() {
   };
 
   const handleWordClick = (token: string) => {
-    const clean = token.replace(/[.,!?;:"]/g, "").toLowerCase();
-    const found = allWords.find(
-      (w) => w.word.toLowerCase().includes(clean) && clean.length >= 4
-    );
+    const found = findWordForToken(token);
     if (found) setSelectedWordPopup(found);
   };
 
@@ -98,15 +132,34 @@ export function ParagraphLab() {
       </div>
 
       <div className="rounded-3xl bg-[var(--bg-card)] border border-[var(--border-color)] p-6 space-y-4">
-        <div className="text-xs font-semibold text-teal-400">
-          {exercise.theme} · Kelimelere dokunarak anlık sözlüğü açabilirsiniz
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="text-xs font-semibold text-teal-400">
+            {exercise.theme} · LingQ Modu (Kelimelere dokunarak sözlüğü aç)
+          </div>
+          <div className="flex items-center gap-2 text-[11px]">
+            <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-500 font-medium">Bilinen</span>
+            <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-500 font-medium">Tekrar</span>
+            <span className="px-2 py-0.5 rounded border-b border-blue-400 text-blue-400 font-medium">Yeni</span>
+            <button
+              type="button"
+              onClick={handleSentenceMining}
+              className="px-2.5 py-1 rounded-lg bg-indigo-500/15 text-indigo-400 border border-indigo-400/40 font-semibold hover:bg-indigo-500/25"
+            >
+              ⛏️ Cümleyi Madenle
+            </button>
+          </div>
         </div>
+        {minedNotice && (
+          <div className="text-xs font-semibold text-indigo-400 bg-indigo-500/10 border border-indigo-500/30 rounded-xl px-3 py-2">
+            {minedNotice}
+          </div>
+        )}
         <p className="text-base leading-relaxed">
           {exercise.text.split(" ").map((tok, idx) => (
             <span
               key={idx}
               onClick={() => handleWordClick(tok)}
-              className="cursor-pointer hover:bg-teal-500/20 rounded px-0.5 transition-colors"
+              className={`cursor-pointer ${getTokenClass(tok)}`}
             >
               {tok}{" "}
             </span>
@@ -196,6 +249,21 @@ export function SpeakingLab() {
     note: string;
   } | null>(null);
   const [historyScores, setHistoryScores] = useState<number[]>([74, 79, 82, 85]);
+  const [shadowingPhase, setShadowingPhase] = useState<string | null>(null);
+
+  const startShadowing = () => {
+    if (shadowingPhase) return;
+    speakText(sample.exampleSentence, sample.languageCode, 1.0);
+    setShadowingPhase("Dinle ve anında eşlik et... (3)");
+    setTimeout(() => setShadowingPhase("Şimdi eşzamanlı tekrarla! (2)"), 1100);
+    setTimeout(() => setShadowingPhase("Şimdi eşzamanlı tekrarla! (1)"), 2200);
+    setTimeout(() => {
+      setShadowingPhase("Harika! Gölgeleme (Shadowing) turu tamamlandı (+15 XP).");
+      addXPAndCoins(15, 5);
+      updateSkill("speaking", 3);
+      setTimeout(() => setShadowingPhase(null), 2500);
+    }, 3300);
+  };
 
   const sample = useMemo(
     () =>
@@ -269,6 +337,14 @@ export function SpeakingLab() {
           </button>
           <button
             type="button"
+            onClick={startShadowing}
+            disabled={Boolean(shadowingPhase)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/20 text-amber-500 border border-amber-400/40 text-xs font-semibold disabled:opacity-60"
+          >
+            🎧 Gölgeleme (Shadowing)
+          </button>
+          <button
+            type="button"
             onClick={simulateSpeechCheck}
             disabled={recording}
             className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-teal-500 text-white text-xs font-bold"
@@ -277,6 +353,11 @@ export function SpeakingLab() {
             {recording ? "Ses Analiz Ediliyor..." : "Sesini Kaydet & Analiz Et"}
           </button>
         </div>
+        {shadowingPhase && (
+          <div className="p-3 rounded-xl bg-amber-500/15 border border-amber-400/40 text-xs font-bold text-amber-400">
+            {shadowingPhase}
+          </div>
+        )}
       </div>
 
       {analysis && (

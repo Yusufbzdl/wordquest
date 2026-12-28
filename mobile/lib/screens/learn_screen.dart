@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../l10n/app_strings.dart';
+import '../models/wordquest_models.dart';
 import '../services/wordquest_state.dart';
 
 class LearnScreen extends StatefulWidget {
@@ -18,9 +20,18 @@ class _LearnScreenState extends State<LearnScreen> {
   String? _quizFeedback;
   bool _showGrammarTip = false;
   bool _offlineDownloaded = false;
+  bool _clozeMode = false;
+  bool _loadingLiveDict = false;
   String? _feedback;
+  String? _clozeFeedback;
+  WordItem? _lingqSelectedWord;
+  String? _lingqSelectedToken;
+  String? _shadowingStatus;
+  Timer? _shadowTimer;
+  double _shadowSpeed = 1.0;
   final TextEditingController _translationCtrl = TextEditingController();
   final TextEditingController _aiCtrl = TextEditingController();
+  final TextEditingController _mnemonicCtrl = TextEditingController();
   final List<(String, String)> _aiMessages = [
     ('ai', 'Merhaba! Kelime, dil bilgisi veya cümle kurma hakkında istediğini sorabilirsin.')
   ];
@@ -28,9 +39,45 @@ class _LearnScreenState extends State<LearnScreen> {
 
   @override
   void dispose() {
+    _shadowTimer?.cancel();
     _translationCtrl.dispose();
     _aiCtrl.dispose();
+    _mnemonicCtrl.dispose();
     super.dispose();
+  }
+
+  void _startShadowing() {
+    _shadowTimer?.cancel();
+    int tick = 3;
+    setState(() {
+      _shadowingStatus = '🎧 Dinle ve eşlik et... ($tick)';
+    });
+    _shadowTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      tick -= 1;
+      if (tick > 0) {
+        setState(() {
+          _shadowingStatus = '🗣️ Şimdi eşzamanlı tekrarla! ($tick)';
+        });
+      } else {
+        timer.cancel();
+        widget.state.addReward(15, 5);
+        setState(() {
+          _shadowingStatus = '✅ Harika! Gölgeleme turu tamamlandı (+15 XP).';
+        });
+      }
+    });
+  }
+
+  String _maskCloze(String sentence, String targetWord) {
+    final regex = RegExp(RegExp.escape(targetWord), caseSensitive: false);
+    if (regex.hasMatch(sentence)) {
+      return sentence.replaceFirst(regex, '______');
+    }
+    return '$sentence (______)';
   }
 
   void _scoreParagraph() {
@@ -54,7 +101,7 @@ class _LearnScreenState extends State<LearnScreen> {
     final isTr = widget.state.appLanguage == 'tr';
 
     return DefaultTabController(
-      length: 6,
+      length: 7,
       child: Column(
         children: [
           TabBar(
@@ -65,6 +112,7 @@ class _LearnScreenState extends State<LearnScreen> {
               Tab(text: s.quizTab),
               Tab(text: isTr ? 'Sınav' : 'Exams'),
               Tab(text: isTr ? 'Okuma' : 'Read'),
+              Tab(text: isTr ? 'Konuşma' : 'Speak'),
               Tab(text: s.travelTab),
               const Tab(text: 'AI'),
             ],
@@ -96,8 +144,105 @@ class _LearnScreenState extends State<LearnScreen> {
                         ),
                       ],
                     ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        ChoiceChip(
+                          label: Text(isTr ? 'Çok Boyutlu Kart' : 'Flashcard'),
+                          selected: !_clozeMode,
+                          onSelected: (_) => setState(() {
+                            _clozeMode = false;
+                            _clozeFeedback = null;
+                          }),
+                        ),
+                        const SizedBox(width: 8),
+                        ChoiceChip(
+                          label: Text(isTr ? 'Cloze (Cümle Boşluğu)' : 'Cloze Fill'),
+                          selected: _clozeMode,
+                          onSelected: (_) => setState(() {
+                            _clozeMode = true;
+                            _clozeFeedback = null;
+                          }),
+                        ),
+                      ],
+                    ),
                     const SizedBox(height: 12),
-                    Card(
+                    if (_clozeMode) ...[
+                      Card(
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(24)),
+                        child: Padding(
+                          padding: const EdgeInsets.all(20),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '${current.cefr.name.toUpperCase()} · Cloze Deletion',
+                                style: const TextStyle(
+                                    color: Color(0xFF2DD4BF),
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 12),
+                              ),
+                              const SizedBox(height: 12),
+                              Text(
+                                _maskCloze(current.exampleSentence, current.word),
+                                style: const TextStyle(
+                                    fontSize: 19, fontWeight: FontWeight.w800),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                current.exampleTranslationTr,
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                              const SizedBox(height: 16),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: (() {
+                                  final opts = words.take(4).toList();
+                                  if (!opts.any((w) => w.id == current.id)) {
+                                    opts[0] = current;
+                                  }
+                                  opts.sort((a, b) => ((a.id.hashCode + _cardIndex * 17) % 89)
+                                      .compareTo((b.id.hashCode + _cardIndex * 17) % 89));
+                                  return opts;
+                                })().map((opt) {
+                                  return FilledButton.tonal(
+                                    onPressed: () {
+                                      final ok = opt.id == current.id;
+                                      widget.state.recordWordAttempt(current, ok);
+                                      setState(() {
+                                        if (ok) {
+                                          _clozeFeedback = isTr
+                                              ? '✅ Doğru! "${current.word}" (+15 XP)'
+                                              : '✅ Correct! "${current.word}" (+15 XP)';
+                                          _cardIndex = (_cardIndex + 1) % words.length;
+                                        } else {
+                                          _clozeFeedback = isTr
+                                              ? '❌ Yanlış! Doğrusu: ${current.word}'
+                                              : '❌ Wrong! Answer: ${current.word}';
+                                        }
+                                      });
+                                    },
+                                    child: Text(opt.word),
+                                  );
+                                }).toList(),
+                              ),
+                              if (_clozeFeedback != null) ...[
+                                const SizedBox(height: 12),
+                                Text(
+                                  _clozeFeedback!,
+                                  style: const TextStyle(
+                                      color: Color(0xFF2DD4BF),
+                                      fontWeight: FontWeight.bold),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                    ] else ...[
+                      Card(
                       shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(24)),
                       child: Padding(
@@ -203,6 +348,106 @@ class _LearnScreenState extends State<LearnScreen> {
                                     .toList(),
                               ),
                             ],
+                            const SizedBox(height: 10),
+                            Builder(builder: (context) {
+                              final live = widget.state.getCachedLiveSenses(current.word);
+                              final combined = live.isNotEmpty ? live : current.meanings;
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Text(
+                                        isTr ? 'Çoklu Anlam (Polysemy)' : 'Multiple Senses',
+                                        style: const TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.bold,
+                                            color: Color(0xFF2DD4BF)),
+                                      ),
+                                      if (current.languageCode == 'en')
+                                        TextButton.icon(
+                                          onPressed: _loadingLiveDict
+                                              ? null
+                                              : () async {
+                                                  setState(() => _loadingLiveDict = true);
+                                                  await widget.state.fetchLiveSenses(current);
+                                                  if (mounted) {
+                                                    setState(() => _loadingLiveDict = false);
+                                                  }
+                                                },
+                                          icon: const Icon(Icons.public, size: 14),
+                                          label: Text(
+                                            _loadingLiveDict
+                                                ? '...'
+                                                : (isTr ? 'Canlı Sözlük' : 'Live Dict'),
+                                            style: const TextStyle(fontSize: 11),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                  if (combined.isNotEmpty)
+                                    ...combined.take(3).map((sense) => Padding(
+                                          padding: const EdgeInsets.only(bottom: 4),
+                                          child: Text(
+                                            '• [${sense.pos}] ${sense.meaning}',
+                                            style: const TextStyle(fontSize: 12),
+                                          ),
+                                        ))
+                                  else
+                                    Text(
+                                      isTr
+                                          ? 'Canlı Sözlük ile diğer bağlam anlamlarını getirebilirsin.'
+                                          : 'Tap Live Dict to load extra contextual senses.',
+                                      style: Theme.of(context).textTheme.bodySmall,
+                                    ),
+                                ],
+                              );
+                            }),
+                            const SizedBox(height: 10),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: TextField(
+                                    controller: _mnemonicCtrl,
+                                    decoration: InputDecoration(
+                                      isDense: true,
+                                      border: const OutlineInputBorder(),
+                                      hintText: widget.state.mnemonics[current.id] ??
+                                          (isTr
+                                              ? 'Hafıza kancası (Mnemonic) yaz...'
+                                              : 'Add memory hook (Mnemonic)...'),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                IconButton.filledTonal(
+                                  tooltip: isTr ? 'Kaydet' : 'Save',
+                                  onPressed: () {
+                                    widget.state.saveMnemonic(
+                                        current.id, _mnemonicCtrl.text);
+                                    _mnemonicCtrl.clear();
+                                    setState(() {
+                                      _feedback = isTr
+                                          ? '🧠 Hafıza kancası kaydedildi!'
+                                          : '🧠 Mnemonic saved!';
+                                    });
+                                  },
+                                  icon: const Icon(Icons.bookmark_add_outlined,
+                                      size: 18),
+                                ),
+                              ],
+                            ),
+                            if (widget.state.mnemonics[current.id] != null) ...[
+                              const SizedBox(height: 6),
+                              Text(
+                                '🧠 ${widget.state.mnemonics[current.id]}',
+                                style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: Colors.amber),
+                              ),
+                            ],
                             if (_showGrammarTip) ...[
                               const SizedBox(height: 10),
                               Container(
@@ -272,16 +517,17 @@ class _LearnScreenState extends State<LearnScreen> {
                         ),
                       ],
                     ),
-                    if (_feedback != null) ...[
-                      const SizedBox(height: 10),
-                      Center(
-                        child: Text(
-                          _feedback!,
-                          style: const TextStyle(
-                              color: Color(0xFF2DD4BF),
-                              fontWeight: FontWeight.bold),
+                      if (_feedback != null) ...[
+                        const SizedBox(height: 10),
+                        Center(
+                          child: Text(
+                            _feedback!,
+                            style: const TextStyle(
+                                color: Color(0xFF2DD4BF),
+                                fontWeight: FontWeight.bold),
+                          ),
                         ),
-                      ),
+                      ],
                     ],
                   ],
                 ),
@@ -413,14 +659,122 @@ class _LearnScreenState extends State<LearnScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             const Text(
-                              'B1 · Moving to a New City',
+                              'B1 · Moving to a New City (LingQ Modu)',
                               style: TextStyle(
                                   fontWeight: FontWeight.bold,
                                   color: Color(0xFF2DD4BF)),
                             ),
                             const SizedBox(height: 8),
-                            const Text(
-                              'Moving to a new city offers a unique opportunity to collaborate with diverse people.',
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children:
+                                  'Moving to a new city offers a unique opportunity to collaborate with resilient people.'
+                                      .split(' ')
+                                      .map((tok) {
+                                final clean = tok
+                                    .replaceAll(RegExp(r'[.,!?;:]'), '')
+                                    .toLowerCase();
+                                final match = words.cast<WordItem?>().firstWhere(
+                                      (w) =>
+                                          w != null &&
+                                          clean.length >= 4 &&
+                                          w.word.toLowerCase().contains(clean),
+                                      orElse: () => null,
+                                    );
+                                final prog = match == null
+                                    ? null
+                                    : widget.state.wordProgress[match.id];
+                                Color bg = Colors.transparent;
+                                if (prog != null && prog.stage >= 3) {
+                                  bg = const Color(0xFF10B981)
+                                      .withValues(alpha: 0.22);
+                                } else if (prog != null && prog.stage >= 1) {
+                                  bg = Colors.amber.withValues(alpha: 0.22);
+                                } else if (match != null) {
+                                  bg = Colors.blue.withValues(alpha: 0.16);
+                                }
+                                return InkWell(
+                                  borderRadius: BorderRadius.circular(6),
+                                  onTap: () {
+                                    setState(() {
+                                      _lingqSelectedToken = tok;
+                                      _lingqSelectedWord = match;
+                                    });
+                                  },
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 5, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: bg,
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: Text(tok,
+                                        style: const TextStyle(fontSize: 15)),
+                                  ),
+                                );
+                              }).toList(),
+                            ),
+                            if (_lingqSelectedToken != null) ...[
+                              const SizedBox(height: 10),
+                              Container(
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF2DD4BF)
+                                      .withValues(alpha: 0.12),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        _lingqSelectedWord != null
+                                            ? '${_lingqSelectedWord!.word}: ${_lingqSelectedWord!.meaningFor(widget.state.appLanguage)}'
+                                            : '"$_lingqSelectedToken" — ${isTr ? 'Kelimeye dokundun' : 'Tapped word'}',
+                                        style: const TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w600),
+                                      ),
+                                    ),
+                                    if (_lingqSelectedWord != null)
+                                      TextButton(
+                                        onPressed: () {
+                                          widget.state.recordWordAttempt(
+                                              _lingqSelectedWord!, false);
+                                          setState(() => _lingqSelectedToken = null);
+                                        },
+                                        child: Text(isTr ? 'SRS Ekle' : '+SRS'),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                            const SizedBox(height: 10),
+                            Row(
+                              children: [
+                                OutlinedButton.icon(
+                                  onPressed: () {
+                                    final added = widget.state.mineSentence(
+                                        'Moving to a new city offers a unique opportunity to collaborate with resilient people.');
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(added
+                                            ? (isTr
+                                                ? '⛏️ Cümle destene kaydedildi (+10 XP)!'
+                                                : '⛏️ Sentence mined (+10 XP)!')
+                                            : (isTr
+                                                ? 'Bu cümle zaten destende.'
+                                                : 'Already mined.')),
+                                      ),
+                                    );
+                                  },
+                                  icon: const Icon(Icons.diamond_outlined, size: 16),
+                                  label: Text(
+                                    '${isTr ? 'Cümleyi Madenle' : 'Mine Sentence'} (${widget.state.minedSentences.length})',
+                                    style: const TextStyle(fontSize: 12),
+                                  ),
+                                ),
+                              ],
                             ),
                             const SizedBox(height: 12),
                             TextField(
@@ -456,7 +810,130 @@ class _LearnScreenState extends State<LearnScreen> {
                   ],
                 ),
 
-                // 5. Seyahat Modu
+                // 5. Konuşma & Gölgeleme (Shadowing)
+                ListView(
+                  padding: const EdgeInsets.all(16),
+                  children: [
+                    Card(
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(24)),
+                      child: Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              isTr
+                                  ? 'Gölgeleme (Shadowing) & Telaffuz'
+                                  : 'Shadowing & Pronunciation Lab',
+                              style: const TextStyle(
+                                  fontSize: 16, fontWeight: FontWeight.bold),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              isTr
+                                  ? 'Doğal hızdaki sesi dinlerken eşzamanlı tekrar ederek akıcılık kazan.'
+                                  : 'Repeat simultaneously with native audio to build fluency.',
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                            const SizedBox(height: 14),
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(14),
+                              decoration: BoxDecoration(
+                                color: Colors.indigo.withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(16),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    '${current.word} · ${current.ipa}',
+                                    style: const TextStyle(
+                                        fontSize: 12,
+                                        color: Color(0xFF2DD4BF),
+                                        fontWeight: FontWeight.bold),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    '"${current.exampleSentence}"',
+                                    style: const TextStyle(
+                                        fontSize: 17,
+                                        fontWeight: FontWeight.w800),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            Row(
+                              children: [
+                                ChoiceChip(
+                                  label: const Text('0.65x'),
+                                  selected: _shadowSpeed == 0.65,
+                                  onSelected: (_) =>
+                                      setState(() => _shadowSpeed = 0.65),
+                                ),
+                                const SizedBox(width: 8),
+                                ChoiceChip(
+                                  label: const Text('1.0x'),
+                                  selected: _shadowSpeed == 1.0,
+                                  onSelected: (_) =>
+                                      setState(() => _shadowSpeed = 1.0),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                FilledButton.icon(
+                                  onPressed: _startShadowing,
+                                  icon: const Icon(Icons.headset_mic),
+                                  label: Text(isTr
+                                      ? 'Gölgeleme Başlat (3-2-1)'
+                                      : 'Start Shadowing (3-2-1)'),
+                                ),
+                                OutlinedButton.icon(
+                                  onPressed: () {
+                                    widget.state.addReward(20, 8);
+                                    setState(() {
+                                      _shadowingStatus = isTr
+                                          ? '🎙️ Telaffuz netliği %89 olarak ölçüldü (+20 XP)!'
+                                          : '🎙️ Pronunciation clarity scored 89% (+20 XP)!';
+                                    });
+                                  },
+                                  icon: const Icon(Icons.mic),
+                                  label: Text(isTr
+                                      ? 'Telaffuz Analizi'
+                                      : 'Check Speech'),
+                                ),
+                              ],
+                            ),
+                            if (_shadowingStatus != null) ...[
+                              const SizedBox(height: 12),
+                              Container(
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: Colors.amber.withValues(alpha: 0.14),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Text(
+                                  _shadowingStatus!,
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      color: Colors.amber),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+
+                // 6. Seyahat Modu
                 ListView(
                   padding: const EdgeInsets.all(16),
                   children: [

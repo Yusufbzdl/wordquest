@@ -27,6 +27,18 @@ const List<WordItem> mobileWordBank = [
     exampleTranslationTr: 'Bu senin için harika bir fırsat.',
     emoji: '🚪',
     collocations: ['seize an opportunity', 'equal opportunity'],
+    meanings: [
+      WordSense(
+        pos: 'noun',
+        meaning: 'Fırsat, uygun zaman/durum',
+        example: 'This is a great opportunity for you.',
+      ),
+      WordSense(
+        pos: 'noun',
+        meaning: 'Kariyer veya gelişim imkânı',
+        example: 'Equal opportunity in education matters.',
+      ),
+    ],
   ),
   WordItem(
     id: 'en_2',
@@ -69,6 +81,18 @@ const List<WordItem> mobileWordBank = [
     exampleTranslationTr: 'Ekiplerimiz tasarımda iş birliği yapar.',
     emoji: '🤝',
     collocations: ['collaborate with'],
+    meanings: [
+      WordSense(
+        pos: 'verb',
+        meaning: 'İş birliği yapmak, ortak çalışmak',
+        example: 'Our teams collaborate on design.',
+      ),
+      WordSense(
+        pos: 'verb',
+        meaning: 'Birlikte üretmek / katkı sunmak',
+        example: 'Researchers collaborate across borders.',
+      ),
+    ],
   ),
   WordItem(
     id: 'de_1',

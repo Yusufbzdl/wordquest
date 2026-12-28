@@ -58,12 +58,19 @@ export interface LanguageInfo {
   accentOptions: string[];
 }
 
+export interface WordSense {
+  pos: string;
+  meaning: string;
+  example?: string;
+}
+
 export interface WordItem {
   id: string;
   languageCode: string;
   word: string;
   translationTr: string;
   translationEn: string;
+  meanings?: WordSense[];
   ipa: string;
   partOfSpeech: PartOfSpeech;
   plural?: string;

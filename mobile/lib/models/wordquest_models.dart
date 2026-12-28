@@ -18,6 +18,18 @@ class LanguageInfo {
   });
 }
 
+class WordSense {
+  final String pos;
+  final String meaning;
+  final String? example;
+
+  const WordSense({
+    required this.pos,
+    required this.meaning,
+    this.example,
+  });
+}
+
 class WordItem {
   final String id;
   final String languageCode;
@@ -31,6 +43,7 @@ class WordItem {
   final String exampleTranslationTr;
   final String emoji;
   final List<String> collocations;
+  final List<WordSense> meanings;
 
   const WordItem({
     required this.id,
@@ -45,6 +58,7 @@ class WordItem {
     required this.exampleTranslationTr,
     required this.emoji,
     this.collocations = const [],
+    this.meanings = const [],
   });
 
   String meaningFor(String appLang) {
