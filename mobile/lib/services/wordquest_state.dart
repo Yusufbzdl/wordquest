@@ -1,9 +1,9 @@
 import 'dart:convert';
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../data/sample_data.dart';
 import '../models/wordquest_models.dart';
+import 'live_dict_client.dart';
 
 class WordQuestState extends ChangeNotifier {
   bool isDarkMode = true;
@@ -239,15 +239,11 @@ class WordQuestState extends ChangeNotifier {
       return _liveSensesCache[key]!;
     }
     if (item.languageCode != 'en') return const [];
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 4);
     try {
-      final uri = Uri.parse(
-        'https://api.dictionaryapi.dev/api/v2/entries/en/${Uri.encodeComponent(key)}',
-      );
-      final req = await client.getUrl(uri);
-      final res = await req.close().timeout(const Duration(seconds: 4));
-      if (res.statusCode != 200) return const [];
-      final body = await res.transform(utf8.decoder).join();
+      final url =
+          'https://api.dictionaryapi.dev/api/v2/entries/en/${Uri.encodeComponent(key)}';
+      final body = await fetchJsonString(url);
+      if (body == null || body.isEmpty) return const [];
       final decoded = jsonDecode(body);
       if (decoded is! List || decoded.isEmpty) return const [];
       final meanings = (decoded[0]['meanings'] as List<dynamic>? ?? []);
@@ -270,8 +266,6 @@ class WordQuestState extends ChangeNotifier {
       return _liveSensesCache[key]!;
     } catch (_) {
       return const [];
-    } finally {
-      client.close(force: true);
     }
   }
 }
